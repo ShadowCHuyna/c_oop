@@ -18,6 +18,11 @@ CLASS(Rectangle) {
 
 double RectangleArea(Rectangle* sq) { return sq->width*sq->height; }
 
+void RectangleDestructor(Object* this) {
+    puts("DESTRUCTOR(Rectangle)");
+    SUPER_METHOD(Object, IObject)->Destructor(this);
+}
+
 CONSTRUCTOR(Rectangle)(Object* obj, ...) {
     SUPER(Object, obj);
     puts("CONSTRUCTOR(Rectangle)");
@@ -27,7 +32,11 @@ va_start(args, obj);
     this->width =  va_arg(args, double);
     this->height = va_arg(args, double);
 va_end(args);
-    *IMPLIMENT(Rectangle, IFigure) = (IFigure){ .Area=(double (*)(Object*))RectangleArea };
+}
+
+VTABLE(Rectangle)(Object* obj) {
+    *IMPLIMENT(obj, IFigure) = (IFigure){ .Area=(double (*)(Object*))RectangleArea };
+    *IMPLIMENT(obj, IObject) = (IObject){ .Destructor=RectangleDestructor };
 }
 
 CLASS(Circle) {
@@ -37,6 +46,11 @@ CLASS(Circle) {
 
 double CircleArea(Circle* c) { return c->r*c->r*3.14; }
 
+void CircleDestructor(Object* this) {
+    puts("DESTRUCTOR(Circle)");
+    SUPER_METHOD(Object, IObject)->Destructor(this);
+}
+
 CONSTRUCTOR(Circle)(Object* obj, ...) {
     SUPER(Object, obj);
     puts("CONSTRUCTOR(Circle)");
@@ -45,7 +59,10 @@ va_list args;
 va_start(args, obj);
     this->r = va_arg(args, double);
 va_end(args);
-    *IMPLIMENT(Circle, IFigure) = (IFigure){ .Area=(double (*)(Object*))CircleArea };
+}
+
+VTABLE(Circle)(Object* obj) {
+    *IMPLIMENT(obj, IFigure) = (IFigure){ .Area=(double (*)(Object*))CircleArea };
 }
 
 int main() {
@@ -57,5 +74,7 @@ int main() {
     printf("area: %f\n", METHOD(objs[0], IFigure)->Area(objs[0]));
     printf("area: %f\n", METHOD(objs[1], IFigure)->Area(objs[1]));
 
+    METHOD(objs[0], IObject)->Destructor(objs[0]);
+    METHOD(objs[1], IObject)->Destructor(objs[1]);
     return 0;
 }

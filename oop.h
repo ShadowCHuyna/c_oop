@@ -1,18 +1,20 @@
 #ifndef _OOP_H
 #define _OOP_H
 
-#undef HT_IMPLEMENTATION
 #include "ht.h"
 #include <stdlib.h>
+#include <stdio.h>
+#include <errno.h>
+#include <string.h>
 
 #define TOKEN_CONCAT(a, b) a##b
 
-#define CLASS(name) \
-    typedef struct name
+#define CLASS(ClassName) \
+    typedef struct ClassName
 
-#define INTERFACE(name)                                      \
-    enum { TOKEN_CONCAT(__INTERFACE_, name) = __COUNTER__ }; \
-    typedef struct name
+#define INTERFACE(InterfaceName)                                      \
+    enum { TOKEN_CONCAT(__INTERFACE_, InterfaceName) = __COUNTER__ }; \
+    typedef struct InterfaceName
 
 typedef Ht(int, void *) HtVTableByInterface;
 
@@ -66,7 +68,7 @@ typedef Ht(int, void *) HtVTableByInterface;
     HtVTableByInterface *vTableByInterface = ((Object *)(Obj))->vTable;                      \
     void **__vtable = ht_find(vTableByInterface, TOKEN_CONCAT(__INTERFACE_, InterfaceName)); \
     if (__vtable == NULL) {                                                                  \
-        puts("__vtable == NULL");                                                            \
+        fprintf(stderr, "__vtable == NULL");                                                 \
         abort();                                                                             \
     }                                                                                        \
     ((InterfaceName *)*__vtable);                                                            \
@@ -77,20 +79,24 @@ typedef Ht(int, void *) HtVTableByInterface;
     HtVTableByInterface *vTableByInterface = &TOKEN_CONCAT(__VTable_, ClassName);            \
     void **__vtable = ht_find(vTableByInterface, TOKEN_CONCAT(__INTERFACE_, InterfaceName)); \
     if (__vtable == NULL) {                                                                  \
-        puts("__vtable == NULL");                                                            \
+        fprintf(stderr, "__vtable == NULL");                                                 \
         abort();                                                                             \
     }                                                                                        \
     ((InterfaceName *)*__vtable);                                                            \
 })
 
-#define IMPLIMENT(InterfaceName) __extension__({                                             \
-    HtVTableByInterface *vTableByInterface = ((Object *)(__obj))->vTable;                    \
-    void **__vtable = ht_find(vTableByInterface, TOKEN_CONCAT(__INTERFACE_, InterfaceName)); \
-    if (__vtable == NULL) {                                                                  \
-        __vtable = ht_put(vTableByInterface, TOKEN_CONCAT(__INTERFACE_, InterfaceName));     \
-        *__vtable = malloc(sizeof(InterfaceName));                                           \
-    }                                                                                        \
-    (InterfaceName *)*__vtable;                                                              \
+#define IMPLEMENT(InterfaceName) __extension__({                                                       \
+    HtVTableByInterface *vTableByInterface = ((Object *)(__obj))->vTable;                              \
+    void **__vtable = ht_find(vTableByInterface, TOKEN_CONCAT(__INTERFACE_, InterfaceName));           \
+    if (__vtable == NULL) {                                                                            \
+        __vtable = ht_put(vTableByInterface, TOKEN_CONCAT(__INTERFACE_, InterfaceName));               \
+        *__vtable = malloc(sizeof(InterfaceName));                                                     \
+        if(*__vtable == NULL) {                                                                        \
+            fprintf(stderr, "IMPLEMENT(%s) malloc vtable err: %s\n", #InterfaceName, strerror(errno)); \
+            abort();                                                                                   \
+        }                                                                                              \
+    }                                                                                                  \
+    (InterfaceName *)*__vtable;                                                                        \
 })
 
 CLASS(Object) {
@@ -129,7 +135,7 @@ CONSTRUCTOR(Object)(Object *obj) {
 }
 
 VTABLE(Object) {
-    *IMPLIMENT(IObject) = (IObject){
+    *IMPLEMENT(IObject) = (IObject){
         .Destructor = ObjectDestructor,
         .Equals     = ObjectEquals,
         .ToString   = ObjectToString,

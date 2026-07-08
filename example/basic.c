@@ -29,8 +29,8 @@ CONSTRUCTOR(Rectangle)(Object* obj, double width, double height) {
 }
 
 VTABLE(Rectangle) {
-    *IMPLIMENT(IFigure) = (IFigure){ .Area=(double (*)(Object*))RectangleArea };
-    IMPLIMENT(IObject)->Destructor = RectangleDestructor;
+    *IMPLEMENT(IFigure) = (IFigure){ .Area=(double (*)(Object*))RectangleArea };
+    IMPLEMENT(IObject)->Destructor = RectangleDestructor;
 }
 
 CLASS(Circle) {
@@ -53,7 +53,7 @@ CONSTRUCTOR(Circle)(Object* obj, double r) {
 }
 
 VTABLE(Circle) {
-    *IMPLIMENT(IFigure) = (IFigure){ .Area=(double (*)(Object*))CircleArea };
+    *IMPLEMENT(IFigure) = (IFigure){ .Area=(double (*)(Object*))CircleArea };
 }
 
 int main() {

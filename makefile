@@ -39,13 +39,11 @@ LDLIBS := \
 
 
 SRC := \
-	$(SRC_DIR)/oop.h \
-	$(SRC_DIR)/ht.h
+	$(SRC_DIR)/oop.h
 
-OBJ := $(OBJ_DIR)/oop.o $(OBJ_DIR)/ht.o
+OBJ := $(OBJ_DIR)/oop.o
 
 $(OBJ_DIR)/oop.o: CFLAGS += -DOOP_IMPLEMENTATION
-$(OBJ_DIR)/ht.o: CFLAGS += -DHT_IMPLEMENTATION
 
 .PHONY: all clean pooplib \
 	basic

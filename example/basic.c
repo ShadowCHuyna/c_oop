@@ -30,7 +30,7 @@ CONSTRUCTOR(Rectangle)(Object* obj, double width, double height) {
 
 VTABLE(Rectangle) {
     *IMPLIMENT(IFigure) = (IFigure){ .Area=(double (*)(Object*))RectangleArea };
-    *IMPLIMENT(IObject) = (IObject){ .Destructor=RectangleDestructor };
+    IMPLIMENT(IObject)->Destructor = RectangleDestructor;
 }
 
 CLASS(Circle) {

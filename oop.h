@@ -100,7 +100,7 @@ CLASS(Object) {
 
 INTERFACE(IObject) {
     void (*Destructor)(Object*);
-    bool (*Equals)(Object*, Object*);
+    int  (*Equals)(Object*, Object*);
     int  (*ToString)(Object*, char* buf, size_t len);
 } IObject;
 
@@ -109,13 +109,15 @@ CONSTRUCTOR(Object)(Object *obj);
 #ifdef OOP_IMPLEMENTATION
 
 #include <stdio.h>
+#include <string.h>
 
-static bool Equals(Object* self, Object* obj) {
-    if(self->size != obj->size || self->vTable!=obj->vTable) return false;
+static int ObjectEquals(Object* self, Object* obj) {
+    if (self->size != obj->size || self->vTable != obj->vTable) return -1;
+    return memcmp(self, obj, self->size);
 }
 
-static int ToString(char* buf, size_t len) {
-    
+static int ObjectToString(Object* self, char* buf, size_t len) {
+    return snprintf(buf, len, "Object at %p (size=%zu)", (void*)self, self->size);
 }
 
 static void ObjectDestructor(Object *obj) {
@@ -127,7 +129,11 @@ CONSTRUCTOR(Object)(Object *obj) {
 }
 
 VTABLE(Object) {
-    *IMPLIMENT(IObject) = (IObject){.Destructor = ObjectDestructor};
+    *IMPLIMENT(IObject) = (IObject){
+        .Destructor = ObjectDestructor,
+        .Equals     = ObjectEquals,
+        .ToString   = ObjectToString,
+    };
 }
 
 #endif

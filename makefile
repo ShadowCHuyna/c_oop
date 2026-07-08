@@ -93,7 +93,9 @@ basic: pooplib
 	$(CC) \
 		$(EXAMPLE_DIR)/$(EXAMPLE_SRC) \
 		$(EXAMPLE_CFLAGS) \
-		-o $(EXAMPLE_BIN_DIR)/$(basename $(EXAMPLE_SRC)).out
+		$(LDFLAGS) \
+		-o $(EXAMPLE_BIN_DIR)/$(basename $(EXAMPLE_SRC)).out \
+		$(LDLIBS)
 	./$(EXAMPLE_BIN_DIR)/$(basename $(EXAMPLE_SRC)).out
 
 clean:

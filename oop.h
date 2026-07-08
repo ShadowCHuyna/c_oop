@@ -16,43 +16,43 @@ typedef struct name
 
 typedef Ht(int, void*) HtVTableByInterface;
 
-// int TOKEN_CONCAT(__ClassIsInit_, ClassName);
+
 #define CONSTRUCTOR(ClassName) \
-    HtVTableByInterface TOKEN_CONCAT(__VTable_, ClassName) = {0}; \
-    void TOKEN_CONCAT(__Constructor, ClassName)
+    void TOKEN_CONCAT(__Constructor_, ClassName)
 
 #define SUPER(ClassName, this, ...) do { \
     extern int TOKEN_CONCAT(__VTableIsInit_, ClassName); \
     if(TOKEN_CONCAT(__VTableIsInit_, ClassName) == 0) { \
-        void TOKEN_CONCAT(__VTableInitializer, ClassName) (Object*) __attribute__((weak)); \
+        void TOKEN_CONCAT(__VTableInitializer_, ClassName) (Object*) __attribute__((weak)); \
+        extern HtVTableByInterface TOKEN_CONCAT(__VTable_, ClassName); \
         Object __obj = { .vTable=&TOKEN_CONCAT(__VTable_, ClassName) }; \
-        if(TOKEN_CONCAT(__VTableInitializer, ClassName)!=NULL) TOKEN_CONCAT(__VTableInitializer, ClassName)(&__obj); \
+        if(TOKEN_CONCAT(__VTableInitializer_, ClassName)!=NULL) TOKEN_CONCAT(__VTableInitializer_, ClassName)(&__obj); \
         TOKEN_CONCAT(__VTableIsInit_, ClassName) = 1; \
     } \
-    if(TOKEN_CONCAT(__VTableInitializer, ClassName)!=NULL) TOKEN_CONCAT(__VTableInitializer, ClassName)(this); \
-    void TOKEN_CONCAT(__Constructor, ClassName) (Object*, ...) __attribute__((weak)); \
-    if(TOKEN_CONCAT(__Constructor, ClassName)!=NULL) TOKEN_CONCAT(__Constructor, ClassName)((this), ##__VA_ARGS__); \
+    void TOKEN_CONCAT(__VTableInitializer_, ClassName) (Object*) __attribute__((weak)); \
+    if(TOKEN_CONCAT(__VTableInitializer_, ClassName)!=NULL) TOKEN_CONCAT(__VTableInitializer_, ClassName)(this); \
+    if(TOKEN_CONCAT(__Constructor_, ClassName)!=NULL) TOKEN_CONCAT(__Constructor_, ClassName)((this), ##__VA_ARGS__); \
 } while (0);
 
 #define VTABLE(ClassName) \
+    HtVTableByInterface TOKEN_CONCAT(__VTable_, ClassName) = {0}; \
     int TOKEN_CONCAT(__VTableIsInit_, ClassName) = 0; \
-    void TOKEN_CONCAT(__VTableInitializer, ClassName)
+    void TOKEN_CONCAT(__VTableInitializer_, ClassName)(Object* __obj)
 
 #define NEW(ClassName, ...) __extension__({\
     extern int TOKEN_CONCAT(__VTableIsInit_, ClassName); \
     if(TOKEN_CONCAT(__VTableIsInit_, ClassName) == 0) { \
-        void TOKEN_CONCAT(__VTableInitializer, ClassName) (Object*) __attribute__((weak)); \
+        void TOKEN_CONCAT(__VTableInitializer_, ClassName) (Object*) __attribute__((weak)); \
         Object __obj = { .vTable=&TOKEN_CONCAT(__VTable_, ClassName) }; \
-        if(TOKEN_CONCAT(__VTableInitializer, ClassName)!=NULL) TOKEN_CONCAT(__VTableInitializer, ClassName)(&__obj); \
+        if(TOKEN_CONCAT(__VTableInitializer_, ClassName)!=NULL) TOKEN_CONCAT(__VTableInitializer_, ClassName)(&__obj); \
         TOKEN_CONCAT(__VTableIsInit_, ClassName) = 1; \
     } \
     ClassName __val = {0}; \
     Object* __super = (Object*)&__val; \
     extern HtVTableByInterface TOKEN_CONCAT(__VTable_, ClassName); \
     __super->vTable = &TOKEN_CONCAT(__VTable_, ClassName); \
-    void TOKEN_CONCAT(__Constructor, ClassName) (Object*, ...) __attribute__((weak)); \
-    if(TOKEN_CONCAT(__Constructor, ClassName)!=NULL) TOKEN_CONCAT(__Constructor, ClassName)(__super, ##__VA_ARGS__); \
-    if(TOKEN_CONCAT(__VTableInitializer, ClassName)!=NULL) TOKEN_CONCAT(__VTableInitializer, ClassName)(__super); \
+    TOKEN_CONCAT(__Constructor_, ClassName)(__super, ##__VA_ARGS__); \
+    if(TOKEN_CONCAT(__VTableInitializer_, ClassName)!=NULL) TOKEN_CONCAT(__VTableInitializer_, ClassName)(__super); \
     __val; \
 })
 
@@ -71,8 +71,8 @@ typedef Ht(int, void*) HtVTableByInterface;
     ((InterfaceName*)*__vtable); \
 })
 
-#define IMPLIMENT(Obj, InterfaceName) __extension__({ \
-    HtVTableByInterface* vTableByInterface = ((Object*)(Obj))->vTable; \
+#define IMPLIMENT(InterfaceName) __extension__({ \
+    HtVTableByInterface* vTableByInterface = ((Object*)(__obj))->vTable; \
     void** __vtable = ht_find(vTableByInterface, TOKEN_CONCAT(__INTERFACE_, InterfaceName)); \
     if(__vtable == NULL) { \
         __vtable = ht_put(vTableByInterface, TOKEN_CONCAT(__INTERFACE_, InterfaceName)); \
@@ -89,6 +89,8 @@ INTERFACE(IObject) {
     void (*Destructor)(Object*);
 } IObject;
 
+CONSTRUCTOR(Object)(Object* obj);
+
 #ifdef OOP_IMPLEMENTATION
 
 #include <stdio.h>
@@ -97,12 +99,12 @@ static void ObjectDestructor(Object* obj) {
     puts("DESTRUCTOR(Object)");
 }
 
-CONSTRUCTOR(Object)(Object* obj, ...) {
+CONSTRUCTOR(Object)(Object* obj) {
     puts("CONSTRUCTOR(Object)");
 }
 
-VTABLE(Object)(Object* obj) {
-    *IMPLIMENT(obj, IObject) = (IObject){.Destructor=ObjectDestructor};
+VTABLE(Object) {
+    *IMPLIMENT(IObject) = (IObject){.Destructor=ObjectDestructor};
 }
 
 #endif

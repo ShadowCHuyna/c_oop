@@ -1,6 +1,3 @@
-#define HT_IMPLEMENTATION
-#define OOP_IMPLEMENTATION
-#include "ht.h"
 #include "oop.h"
 
 #include <stdio.h>
@@ -18,25 +15,22 @@ CLASS(Rectangle) {
 
 double RectangleArea(Rectangle* sq) { return sq->width*sq->height; }
 
-void RectangleDestructor(Object* this) {
+void RectangleDestructor(Object* self) {
     puts("DESTRUCTOR(Rectangle)");
-    SUPER_METHOD(Object, IObject)->Destructor(this);
+    SUPER_METHOD(Object, IObject)->Destructor(self);
 }
 
-CONSTRUCTOR(Rectangle)(Object* obj, ...) {
+CONSTRUCTOR(Rectangle)(Object* obj, double width, double height) {
     SUPER(Object, obj);
     puts("CONSTRUCTOR(Rectangle)");
-    Rectangle* this = (Rectangle*)obj;
-va_list args;
-va_start(args, obj);
-    this->width =  va_arg(args, double);
-    this->height = va_arg(args, double);
-va_end(args);
+    Rectangle* self = (Rectangle*)obj;
+    self->width = width;
+    self->height = height;
 }
 
-VTABLE(Rectangle)(Object* obj) {
-    *IMPLIMENT(obj, IFigure) = (IFigure){ .Area=(double (*)(Object*))RectangleArea };
-    *IMPLIMENT(obj, IObject) = (IObject){ .Destructor=RectangleDestructor };
+VTABLE(Rectangle) {
+    *IMPLIMENT(IFigure) = (IFigure){ .Area=(double (*)(Object*))RectangleArea };
+    *IMPLIMENT(IObject) = (IObject){ .Destructor=RectangleDestructor };
 }
 
 CLASS(Circle) {
@@ -46,23 +40,20 @@ CLASS(Circle) {
 
 double CircleArea(Circle* c) { return c->r*c->r*3.14; }
 
-void CircleDestructor(Object* this) {
+void CircleDestructor(Object* self) {
     puts("DESTRUCTOR(Circle)");
-    SUPER_METHOD(Object, IObject)->Destructor(this);
+    SUPER_METHOD(Object, IObject)->Destructor(self);
 }
 
-CONSTRUCTOR(Circle)(Object* obj, ...) {
+CONSTRUCTOR(Circle)(Object* obj, double r) {
     SUPER(Object, obj);
     puts("CONSTRUCTOR(Circle)");
-    Circle* this = (Circle*)obj;
-va_list args;
-va_start(args, obj);
-    this->r = va_arg(args, double);
-va_end(args);
+    Circle* self = (Circle*)obj;
+    self->r = r;
 }
 
-VTABLE(Circle)(Object* obj) {
-    *IMPLIMENT(obj, IFigure) = (IFigure){ .Area=(double (*)(Object*))CircleArea };
+VTABLE(Circle) {
+    *IMPLIMENT(IFigure) = (IFigure){ .Area=(double (*)(Object*))CircleArea };
 }
 
 int main() {

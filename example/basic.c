@@ -48,6 +48,14 @@ VTABLE(Circle) {
     *IMPLEMENT(IFigure) = (IFigure){ .Area=(double (*)(Object*))CircleArea };
 }
 
+CLASS(Test) {
+    Object super;
+    double r;
+} Test;
+
+VTABLE(Test) {}
+
+
 int main() {
     Rectangle rec = NEW(Rectangle, 2.0, 3.0);
     Circle circle = NEW(Circle, 1.0);
@@ -56,6 +64,10 @@ int main() {
 
     printf("area: %f\n", METHOD(objs[0], IFigure)->Area(objs[0]));
     printf("area: %f\n", METHOD(objs[1], IFigure)->Area(objs[1]));
+
+    // Test t = NEW(Test);
+    // printf("%p\n", CHECK_SUPER_METHOD(Test, IFigure));
+    // printf("%p\n", CHECK_METHOD(&t, IFigure));
 
     METHOD(objs[0], IObject)->Destructor(objs[0]);
     METHOD(objs[1], IObject)->Destructor(objs[1]);

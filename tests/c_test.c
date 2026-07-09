@@ -35,6 +35,6 @@ int main() {
     clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &end);
 
     double ns = (end.tv_sec - start.tv_sec) * 1e9 + (end.tv_nsec - start.tv_nsec);
-    printf("C   method call: %.1f ns avg (total %.0f ns, sum=%lld)\n", ns / 1000000000, ns, sum);
+    printf("C   method call: %.1f ns avg (total %.0f ns, sum=%lld)\n", ns / sum, ns, sum);
     return 0;
 }

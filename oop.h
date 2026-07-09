@@ -107,6 +107,8 @@ void** __OOP_vtable_put(__VTableByInterface* vt, int key);
     ((InterfaceName*)*__vtable);                                                \
 })
 
+#define CHECK_METHOD(Obj, InterfaceName) __OOP_vtable_find(((Object*)(Obj))->vTable, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName))
+
 #define SUPER_METHOD(ClassName, InterfaceName) __extension__({                                        \
     extern __VTableByInterface __OOP_TOKEN_CONCAT(__VTable_, ClassName);                              \
     void** __vtable = __OOP_vtable_find(&__OOP_TOKEN_CONCAT(__VTable_, ClassName),                    \
@@ -117,6 +119,13 @@ void** __OOP_vtable_put(__VTableByInterface* vt, int key);
     }                                                                                                 \
     ((InterfaceName*)*__vtable);                                                                      \
 })
+
+#define CHECK_SUPER_METHOD(ClassName, InterfaceName) __extension__({     \
+    extern __VTableByInterface __OOP_TOKEN_CONCAT(__VTable_, ClassName); \
+    __OOP_vtable_find(&__OOP_TOKEN_CONCAT(__VTable_, ClassName),         \
+        __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName));                \
+})
+
 
 #define IMPLEMENT(InterfaceName) __extension__({                                                       \
     void** __vtable = __OOP_vtable_find(((Object*)(__obj))->vTable,                                    \

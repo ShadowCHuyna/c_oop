@@ -1,7 +1,6 @@
 #include "oop.h"
 
 #include <stdio.h>
-#include <stdarg.h>
 
 INTERFACE(IFigure) {
     double (*Area)(Object*);
@@ -13,19 +12,18 @@ CLASS(Rectangle) {
     double height;
 } Rectangle;
 
-double RectangleArea(Rectangle* sq) { return sq->width*sq->height; }
+double RectangleArea(Rectangle* self) { return self->width*self->height; }
 
 void RectangleDestructor(Object* self) {
     puts("DESTRUCTOR(Rectangle)");
     SUPER_METHOD(Object, IObject)->Destructor(self);
 }
 
-CONSTRUCTOR(Rectangle)(Object* obj, double width, double height) {
-    SUPER(Object, obj);
-    puts("CONSTRUCTOR(Rectangle)");
-    Rectangle* self = (Rectangle*)obj;
+CONSTRUCTOR(Rectangle)(Rectangle* self, double width, double height) {
+    SUPER(Object, self);
     self->width = width;
     self->height = height;
+    puts("CONSTRUCTOR(Rectangle)");
 }
 
 VTABLE(Rectangle) {
@@ -38,18 +36,12 @@ CLASS(Circle) {
     double r;
 } Circle;
 
-double CircleArea(Circle* c) { return c->r*c->r*3.14; }
+double CircleArea(Circle* self) { return self->r*self->r*3.14; }
 
-void CircleDestructor(Object* self) {
-    puts("DESTRUCTOR(Circle)");
-    SUPER_METHOD(Object, IObject)->Destructor(self);
-}
-
-CONSTRUCTOR(Circle)(Object* obj, double r) {
-    SUPER(Object, obj);
-    puts("CONSTRUCTOR(Circle)");
-    Circle* self = (Circle*)obj;
+CONSTRUCTOR(Circle)(Circle* self, double r) {
+    SUPER(Object, self);
     self->r = r;
+    puts("CONSTRUCTOR(Circle)");
 }
 
 VTABLE(Circle) {

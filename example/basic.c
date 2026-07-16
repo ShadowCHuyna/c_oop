@@ -20,7 +20,7 @@ void RectangleDestructor(Object* self) {
 }
 
 CONSTRUCTOR(Rectangle)(Rectangle* self, double width, double height) {
-    SUPER(Object, self);
+    SUPER(Rectangle, Object, self);
     self->width = width;
     self->height = height;
     puts("CONSTRUCTOR(Rectangle)");
@@ -39,7 +39,7 @@ CLASS(Circle) {
 double CircleArea(Circle* self) { return self->r*self->r*3.14; }
 
 CONSTRUCTOR(Circle)(Circle* self, double r) {
-    SUPER(Object, self);
+    SUPER(Circle, Object, self);
     self->r = r;
     puts("CONSTRUCTOR(Circle)");
 }

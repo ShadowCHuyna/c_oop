@@ -70,17 +70,21 @@ typedef struct Object Object;
     __super->vTable = &__OOP_TOKEN_CONCAT(__VTable_, ClassName);          \
     __super->size = sizeof(ClassName);                                    \
     __OOP_TOKEN_CONCAT(__Constructor_, ClassName)((self), ##__VA_ARGS__); \
-    __OOP_TOKEN_CONCAT(__VTableInitializer_, ClassName)(__super);         \
+    __OOP_TOKEN_CONCAT(__VTableIsInit_, ClassName) = 1;                   \
 } while(0)
 
-#define SUPER(ClassName, self, ...) do {                                              \
-    if (__OOP_TOKEN_CONCAT(__VTableIsInit_, ClassName) == 0) {                        \
-        Object __obj = {.vTable = &__OOP_TOKEN_CONCAT(__VTable_, ClassName)};         \
-        __OOP_TOKEN_CONCAT(__VTableInitializer_, ClassName)(&__obj);                  \
-        __OOP_TOKEN_CONCAT(__VTableIsInit_, ClassName) = 1;                           \
-    }                                                                                 \
-    __OOP_TOKEN_CONCAT(__VTableInitializer_, ClassName)((Object*)(self));             \
-    __OOP_TOKEN_CONCAT(__Constructor_, ClassName)((ClassName*)(self), ##__VA_ARGS__); \
+#define SETUP_VTABLE(ClassName, self) do { \
+    if (__OOP_TOKEN_CONCAT(__VTableIsInit_, ClassName) == 0) {                \
+        Object __obj = {.vTable = &__OOP_TOKEN_CONCAT(__VTable_, ClassName)}; \
+        __OOP_TOKEN_CONCAT(__VTableInitializer_, ClassName)(&__obj);          \
+        __OOP_TOKEN_CONCAT(__VTableIsInit_, ClassName) = 1;                   \
+    }                                                                         \
+    __OOP_TOKEN_CONCAT(__VTableInitializer_, ClassName)((Object*)(self));     \
+} while(0)
+
+#define SUPER(ClassName, ParentClassName, self, ...) do {                                              \
+    __OOP_TOKEN_CONCAT(__Constructor_, ParentClassName)((ParentClassName*)(self), ##__VA_ARGS__); \
+    SETUP_VTABLE(ClassName, self); \
 } while(0)
 
 #define IMPLEMENT(InterfaceName) __extension__({                                                                      \
@@ -199,7 +203,9 @@ static int ObjectToString(Object* self, char* buf, size_t len) {
 
 static void ObjectDestructor(Object *obj) { (void)obj; }
 
-CONSTRUCTOR(Object)(Object *obj) { (void)obj; }
+CONSTRUCTOR(Object)(Object *obj) { 
+    SETUP_VTABLE(Object, obj);
+ }
 
 VTABLE(Object) {
     *IMPLEMENT(IObject) = (IObject){

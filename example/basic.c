@@ -48,14 +48,6 @@ VTABLE(Circle) {
     *IMPLEMENT(IFigure) = (IFigure){ .Area=(double (*)(Object*))CircleArea };
 }
 
-CLASS(Test) {
-    Object super;
-    double r;
-} Test;
-
-VTABLE(Test) {}
-
-
 int main() {
     Rectangle rec; 
     CONSTRUCT(Rectangle, &rec, 2.0, 3.0);

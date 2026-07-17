@@ -9,13 +9,16 @@
 
 // ================= HT =================
 
+#define __OOP_IFACE_OFF ((sizeof(int) + sizeof(void*) - 1) & ~(sizeof(void*) - 1))
+
 typedef struct __VTableItem {
     int key;
-    void* iface;
+    char iface[];
 } __VTableItem;
 
 typedef struct __VTableByInterface {
     __VTableItem* items;
+    size_t itemSize;
     int    mask;   // capacity - 1 (capacity всегда степень 2)
     int    count;
     unsigned int seed;
@@ -33,15 +36,16 @@ static inline unsigned int __OOP_vtable_hash(int key, unsigned int seed) {
     return h;
 }
 
-static inline void** __OOP_vtable_find(__VTableByInterface* vt, int key) {
+static inline void* __OOP_vtable_find(__VTableByInterface* vt, int key) {
     if (__builtin_expect(!vt->items, 0)) return NULL;
 
     int i = __OOP_vtable_hash(key, vt->seed) & vt->mask;
-    if (vt->items[i].key == key) return &vt->items[i].iface;
+    __VTableItem* item = (__VTableItem*)((char*)vt->items + i * vt->itemSize);
+    if (__builtin_expect(item->key == key, 1)) return (char*)item + __OOP_IFACE_OFF;
     return NULL;
 }
 
-void** __OOP_vtable_put(__VTableByInterface* vt, int key);
+void* __OOP_vtable_put(__VTableByInterface* vt, int key, size_t iface_size);
 
 // ================= CONSTRUCTIONS =================
 
@@ -90,35 +94,29 @@ typedef struct Object Object;
 } while(0)
 
 #define IMPLEMENT(InterfaceName) __extension__({                                                                      \
-    void** __vtable = __OOP_vtable_find(__vtablesHt, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName));                \
-    if (__vtable == NULL) {                                                                                           \
-        __vtable = __OOP_vtable_put(__vtablesHt, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName));                    \
-        *__vtable = malloc(sizeof(InterfaceName));                                                                    \
-        if (*__vtable == NULL) {                                                                                      \
-            fprintf(stderr, "%s:%d IMPLEMENT(%s) malloc vtable err: %s\n",                                            \
-                         __FILE__, __LINE__, #InterfaceName, strerror(errno));                                        \
-            abort();                                                                                                  \
-        }                                                                                                             \
+    void* __iface = __OOP_vtable_find(__vtablesHt, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName));                  \
+    if (__iface == NULL) {                                                                                            \
+        __iface = __OOP_vtable_put(__vtablesHt, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName), sizeof(InterfaceName)); \
     }                                                                                                                 \
-    (InterfaceName*)*__vtable;                                                                                        \
+    (InterfaceName*)__iface;                                                                                          \
 })
 
 #define METHOD(Obj, InterfaceName) __extension__({                                                                  \
-    void** __vtable = __OOP_vtable_find(((Object*)(Obj))->vTable, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName)); \
-    if (__vtable == NULL) {                                                                                         \
+    void* __iface = __OOP_vtable_find(((Object*)(Obj))->vTable, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName));    \
+    if (__iface == NULL) {                                                                                          \
         fprintf(stderr, "%s:%d FATAL: METHOD(%s) not implemented\n", __FILE__, __LINE__, #InterfaceName);           \
         abort();                                                                                                    \
     }                                                                                                               \
-    ((InterfaceName*)*__vtable);                                                                                    \
+    (InterfaceName*)__iface;                                                                                        \
 })
 
 #define SUPER_METHOD(ClassName, InterfaceName) __extension__({                                                                       \
-    void** __vtable = __OOP_vtable_find(&__OOP_TOKEN_CONCAT(__VTable_, ClassName), __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName)); \
-    if (__vtable == NULL) {                                                                                                          \
-        fprintf(stderr, "%s:%d FATAL: SUPER_METHOD(%s, %s) not implemented\n", __FILE__, __LINE__, #ClassName, #InterfaceName);      \
+    void* __iface = __OOP_vtable_find(&__OOP_TOKEN_CONCAT(__VTable_, ClassName), __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName));   \
+    if (__iface == NULL) {                                                                                                          \
+        fprintf(stderr, "%s:%d FATAL: SUPER_METHOD(%s, %s) not implemented\n", __FILE__, __LINE__, #ClassName, #InterfaceName);    \
         abort();                                                                                                                     \
     }                                                                                                                                \
-    ((InterfaceName*)*__vtable);                                                                                                     \
+    (InterfaceName*)__iface;                                                                                                         \
 })
 
 #define GET_VTABLE(Obj, InterfaceName) __OOP_vtable_find(((Object*)(Obj))->vTable, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName))
@@ -144,13 +142,14 @@ CONSTRUCTOR(Object)(Object *obj);
 #define OOP_VTABLE_SIZE 16
 #endif
 
-void** __OOP_vtable_put(__VTableByInterface* vt, int key) {
-    void** existing = __OOP_vtable_find(vt, key);
+void* __OOP_vtable_put(__VTableByInterface* vt, int key, size_t iface_size) {
+    void* existing = __OOP_vtable_find(vt, key);
     if (existing) return existing;
 
     if (__builtin_expect(!vt->items, 0)) {
         vt->mask = OOP_VTABLE_SIZE - 1;
-        vt->items = calloc(OOP_VTABLE_SIZE, sizeof(__VTableItem));
+        vt->itemSize = __OOP_IFACE_OFF + iface_size;
+        vt->items = calloc(OOP_VTABLE_SIZE, vt->itemSize);
         if (!vt->items) {
             fprintf(stderr, "__OOP_vtable_put calloc err: %s\n", strerror(errno));
             abort();
@@ -159,35 +158,45 @@ void** __OOP_vtable_put(__VTableByInterface* vt, int key) {
         vt->seed = 0;
     }
 
-    int old_count = vt->count;
-    __VTableItem* old_items = vt->items;
+    int old_cap = vt->mask + 1;
+    size_t old_item_size = vt->itemSize;
+    char* old_items = (char*)vt->items;
 
-    if (old_count * 2 > vt->mask)
-        vt->mask = (vt->mask + 1) * 2 - 1;
+    if (vt->count * 2 > vt->mask)
+        vt->mask = old_cap * 2 - 1;
+
+    size_t new_item_size = __OOP_IFACE_OFF + iface_size;
+    if (new_item_size > vt->itemSize)
+        vt->itemSize = new_item_size;
 
     while (1) {
         int cap = vt->mask + 1;
-        __VTableItem* new_items = calloc(cap, sizeof(__VTableItem));
+        char* new_items = calloc(cap, vt->itemSize);
         if (!new_items) {
             fprintf(stderr, "__OOP_vtable_put calloc err: %s\n", strerror(errno));
             abort();
         }
 
         bool ok = true;
-        for (int i = 0; i < cap && ok; i++) {
-            int idx = __OOP_vtable_hash(old_items[i].key, vt->seed) & vt->mask;
-            if (new_items[idx].key) { ok = false; break; }
-            new_items[idx] = old_items[i];
+        for (int i = 0; i < old_cap && ok; i++) {
+            __VTableItem* old = (__VTableItem*)(old_items + i * old_item_size);
+            if (!old->key) continue;
+            int idx = __OOP_vtable_hash(old->key, vt->seed) & vt->mask;
+            __VTableItem* dst = (__VTableItem*)(new_items + idx * vt->itemSize);
+            if (dst->key) { ok = false; break; }
+            memcpy(dst, old, old_item_size);
         }
 
         if (ok) {
             int idx = __OOP_vtable_hash(key, vt->seed) & vt->mask;
-            if (!new_items[idx].key) {
-                new_items[idx].key = key;
+            __VTableItem* dst = (__VTableItem*)(new_items + idx * vt->itemSize);
+            if (!dst->key) {
+                dst->key = key;
+                memset((char*)dst + __OOP_IFACE_OFF, 0, iface_size);
+                vt->items = (__VTableItem*)new_items;
                 free(old_items);
-                vt->items = new_items;
-                vt->count = old_count + 1;
-                return &vt->items[idx].iface;
+                vt->count++;
+                return (char*)dst + __OOP_IFACE_OFF;
             }
         }
 

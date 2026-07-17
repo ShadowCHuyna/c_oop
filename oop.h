@@ -33,10 +33,7 @@ static inline void** __OOP_vtable_find(__VTableByInterface* vt, int key) {
     if (__builtin_expect(!vt->keys, 0)) return NULL;
 
     int i = __OOP_vtable_hash(key, vt->seed) & vt->mask;
-    while (vt->keys[i]) {
-        if (vt->keys[i] == key) return &vt->ifaces[i];
-        i = (i + 1) & vt->mask;
-    }
+    if (vt->keys[i] == key) return &vt->ifaces[i];
     return NULL;
 }
 
@@ -144,54 +141,62 @@ CONSTRUCTOR(Object)(Object *obj);
 #endif
 
 void** __OOP_vtable_put(__VTableByInterface* vt, int key) {
+    void** existing = __OOP_vtable_find(vt, key);
+    if (existing) return existing;
+
     if (__builtin_expect(!vt->keys, 0)) {
-        int cap = OOP_VTABLE_SIZE;
-        vt->mask = cap - 1;
-        vt->keys = calloc(cap, sizeof(int));
-        vt->ifaces = calloc(cap, sizeof(void*));
-        if (!vt->keys || !vt->ifaces) { 
-            fprintf(stderr, "__OOP_vtable_put calloc err: %s\n", strerror(errno)); 
-            abort(); 
+        vt->mask = OOP_VTABLE_SIZE - 1;
+        vt->keys = calloc(OOP_VTABLE_SIZE, sizeof(int));
+        vt->ifaces = calloc(OOP_VTABLE_SIZE, sizeof(void*));
+        if (!vt->keys || !vt->ifaces) {
+            fprintf(stderr, "__OOP_vtable_put calloc err: %s\n", strerror(errno));
+            abort();
         }
         vt->count = 0;
+        vt->seed = 0;
     }
 
-    // Load factor 50% (count * 2 >= capacity)
-    if (vt->count * 2 > vt->mask) {
-        int new_cap = (vt->mask + 1) * 2;
-        int new_mask = new_cap - 1;
-        int* new_keys = calloc(new_cap, sizeof(int));
-        void** new_ifaces = calloc(new_cap, sizeof(void*));
-        if (!new_keys || !new_ifaces) { 
-            fprintf(stderr, "__OOP_vtable_put grow calloc err: %s\n", strerror(errno)); 
-            abort(); 
+    int old_count = vt->count;
+    int* old_keys = vt->keys;
+    void** old_ifaces = vt->ifaces;
+
+    if (old_count * 2 > vt->mask)
+        vt->mask = (vt->mask + 1) * 2 - 1;
+
+    while (1) {
+        int cap = vt->mask + 1;
+        int* new_keys = calloc(cap, sizeof(int));
+        void** new_ifaces = calloc(cap, sizeof(void*));
+        if (!new_keys || !new_ifaces) {
+            fprintf(stderr, "__OOP_vtable_put calloc err: %s\n", strerror(errno));
+            abort();
         }
 
-        int old_cap = vt->mask + 1;
-        for (int i = 0; i < old_cap; i++) {
-            if (vt->keys[i]) {
-                int j = __OOP_vtable_hash(vt->keys[i], 0) & new_mask;
-                while (new_keys[j]) j = (j + 1) & new_mask;
-                new_keys[j] = vt->keys[i];
-                new_ifaces[j] = vt->ifaces[i];
+        bool ok = true;
+        for (int i = 0; i < old_count && ok; i++) {
+            int idx = __OOP_vtable_hash(old_keys[i], vt->seed) & vt->mask;
+            if (new_keys[idx]) { ok = false; break; }
+            new_keys[idx] = old_keys[i];
+            new_ifaces[idx] = old_ifaces[i];
+        }
+
+        if (ok) {
+            int idx = __OOP_vtable_hash(key, vt->seed) & vt->mask;
+            if (!new_keys[idx]) {
+                new_keys[idx] = key;
+                free(old_keys);
+                free(old_ifaces);
+                vt->keys = new_keys;
+                vt->ifaces = new_ifaces;
+                vt->count = old_count + 1;
+                return &vt->ifaces[idx];
             }
         }
-        free(vt->keys);
-        free(vt->ifaces);
-        vt->keys = new_keys;
-        vt->ifaces = new_ifaces;
-        vt->mask = new_mask;
-    }
 
-    int i = __OOP_vtable_hash(key, 0) & vt->mask;
-    while (vt->keys[i]) {
-        if (vt->keys[i] == key) return &vt->ifaces[i];
-        i = (i + 1) & vt->mask;
+        free(new_keys);
+        free(new_ifaces);
+        vt->seed++;
     }
-
-    vt->keys[i] = key;
-    vt->count++;
-    return &vt->ifaces[i];
 }
 
 static int ObjectEquals(Object* self, Object* obj) {

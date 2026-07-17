@@ -15,7 +15,7 @@ INTERFACE(ITest) {
 static int TestRun(TestClass* self) { return self->x; }
 
 CONSTRUCTOR(TestClass)(TestClass* self, int x) {
-    SUPER(Object, self);
+    SUPER(TestClass, Object, self);
     self->x = x;
 }
 
@@ -24,7 +24,8 @@ VTABLE(TestClass) {
 }
 
 int main() {
-    TestClass obj = NEW(TestClass, 1);
+    TestClass obj;
+    CONSTRUCT(TestClass, &obj, 1);
 
     struct timespec start, end;
     long long sum = 0;

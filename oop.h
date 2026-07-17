@@ -9,9 +9,13 @@
 
 // ================= HT =================
 
+typedef struct __VTableItem {
+    int key;
+    void* iface;
+} __VTableItem;
+
 typedef struct __VTableByInterface {
-    int*   keys;
-    void** ifaces;
+    __VTableItem* items;
     int    mask;   // capacity - 1 (capacity всегда степень 2)
     int    count;
     unsigned int seed;
@@ -30,10 +34,10 @@ static inline unsigned int __OOP_vtable_hash(int key, unsigned int seed) {
 }
 
 static inline void** __OOP_vtable_find(__VTableByInterface* vt, int key) {
-    if (__builtin_expect(!vt->keys, 0)) return NULL;
+    if (__builtin_expect(!vt->items, 0)) return NULL;
 
     int i = __OOP_vtable_hash(key, vt->seed) & vt->mask;
-    if (vt->keys[i] == key) return &vt->ifaces[i];
+    if (vt->items[i].key == key) return &vt->items[i].iface;
     return NULL;
 }
 
@@ -144,11 +148,10 @@ void** __OOP_vtable_put(__VTableByInterface* vt, int key) {
     void** existing = __OOP_vtable_find(vt, key);
     if (existing) return existing;
 
-    if (__builtin_expect(!vt->keys, 0)) {
+    if (__builtin_expect(!vt->items, 0)) {
         vt->mask = OOP_VTABLE_SIZE - 1;
-        vt->keys = calloc(OOP_VTABLE_SIZE, sizeof(int));
-        vt->ifaces = calloc(OOP_VTABLE_SIZE, sizeof(void*));
-        if (!vt->keys || !vt->ifaces) {
+        vt->items = calloc(OOP_VTABLE_SIZE, sizeof(__VTableItem));
+        if (!vt->items) {
             fprintf(stderr, "__OOP_vtable_put calloc err: %s\n", strerror(errno));
             abort();
         }
@@ -157,44 +160,38 @@ void** __OOP_vtable_put(__VTableByInterface* vt, int key) {
     }
 
     int old_count = vt->count;
-    int* old_keys = vt->keys;
-    void** old_ifaces = vt->ifaces;
+    __VTableItem* old_items = vt->items;
 
     if (old_count * 2 > vt->mask)
         vt->mask = (vt->mask + 1) * 2 - 1;
 
     while (1) {
         int cap = vt->mask + 1;
-        int* new_keys = calloc(cap, sizeof(int));
-        void** new_ifaces = calloc(cap, sizeof(void*));
-        if (!new_keys || !new_ifaces) {
+        __VTableItem* new_items = calloc(cap, sizeof(__VTableItem));
+        if (!new_items) {
             fprintf(stderr, "__OOP_vtable_put calloc err: %s\n", strerror(errno));
             abort();
         }
 
         bool ok = true;
-        for (int i = 0; i < old_count && ok; i++) {
-            int idx = __OOP_vtable_hash(old_keys[i], vt->seed) & vt->mask;
-            if (new_keys[idx]) { ok = false; break; }
-            new_keys[idx] = old_keys[i];
-            new_ifaces[idx] = old_ifaces[i];
+        for (int i = 0; i < cap && ok; i++) {
+            int idx = __OOP_vtable_hash(old_items[i].key, vt->seed) & vt->mask;
+            if (new_items[idx].key) { ok = false; break; }
+            new_items[idx] = old_items[i];
         }
 
         if (ok) {
             int idx = __OOP_vtable_hash(key, vt->seed) & vt->mask;
-            if (!new_keys[idx]) {
-                new_keys[idx] = key;
-                free(old_keys);
-                free(old_ifaces);
-                vt->keys = new_keys;
-                vt->ifaces = new_ifaces;
+            if (!new_items[idx].key) {
+                new_items[idx].key = key;
+                free(old_items);
+                vt->items = new_items;
                 vt->count = old_count + 1;
-                return &vt->ifaces[idx];
+                return &vt->items[idx].iface;
             }
         }
 
-        free(new_keys);
-        free(new_ifaces);
+        free(new_items);
         vt->seed++;
     }
 }

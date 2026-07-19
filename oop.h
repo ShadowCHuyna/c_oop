@@ -89,18 +89,18 @@ typedef struct Object Object;
         SETUP_VTABLE(ClassName, self);                                                            \
 } while(0)
 
-#define IMPLEMENT(InterfaceName) __extension__({                                                                      \
-    void** __vtable = __OOP_vtable_find(__vtablesHt, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName));                \
-    if (__vtable == NULL) {                                                                                           \
-        __vtable = __OOP_vtable_put(__vtablesHt, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName));                    \
-        *__vtable = malloc(sizeof(InterfaceName));                                                                    \
-        if (*__vtable == NULL) {                                                                                      \
-            fprintf(stderr, "%s:%d IMPLEMENT(%s) malloc vtable err: %s\n",                                            \
-                         __FILE__, __LINE__, #InterfaceName, strerror(errno));                                        \
-            abort();                                                                                                  \
-        }                                                                                                             \
-    }                                                                                                                 \
-    (InterfaceName*)*__vtable;                                                                                        \
+#define IMPLEMENT(InterfaceName) __extension__({                                                       \
+    void** __vtable = __OOP_vtable_find(__vtablesHt, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName)); \
+    if (__vtable == NULL) {                                                                            \
+        __vtable = __OOP_vtable_put(__vtablesHt, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName));     \
+        *__vtable = malloc(sizeof(InterfaceName));                                                     \
+        if (*__vtable == NULL) {                                                                       \
+            fprintf(stderr, "%s:%d IMPLEMENT(%s) malloc vtable err: %s\n",                             \
+                         __FILE__, __LINE__, #InterfaceName, strerror(errno));                         \
+            abort();                                                                                   \
+        }                                                                                              \
+    }                                                                                                  \
+    (InterfaceName*)*__vtable;                                                                         \
 })
 
 #define METHOD(Obj, InterfaceName) __extension__({                                                                  \

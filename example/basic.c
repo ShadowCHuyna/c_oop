@@ -1,3 +1,4 @@
+#define OOP_IMPLEMENTATION
 #include "oop.h"
 
 #include <stdio.h>

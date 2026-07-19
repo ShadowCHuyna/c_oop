@@ -5,6 +5,5 @@ pkgs.mkShell {
     gnumake
     gcc
     gdb
-    bear
   ];
 }

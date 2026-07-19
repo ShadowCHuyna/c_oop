@@ -36,10 +36,6 @@ LDFLAGS := \
 	-L$(BIN_DIR) \
 	-Wl,-rpath=$(BIN_DIR)
 
-LDLIBS := \
-	-lpooplib
-
-
 SRC := \
 	$(SRC_DIR)/oop.h
 
@@ -88,14 +84,13 @@ $(OBJ_DIR)/%.o: $(SRC_DIR)/%.h
 
 basic:           EXAMPLE_SRC := basic.c
 
-basic: pooplib
+basic:
 	@mkdir -p $(dir $(EXAMPLE_BIN_DIR)/$(basename $(EXAMPLE_SRC)).out)
 	$(CC) \
 		$(EXAMPLE_DIR)/$(EXAMPLE_SRC) \
 		$(EXAMPLE_CFLAGS) \
 		$(LDFLAGS) \
-		-o $(EXAMPLE_BIN_DIR)/$(basename $(EXAMPLE_SRC)).out \
-		$(LDLIBS)
+		-o $(EXAMPLE_BIN_DIR)/$(basename $(EXAMPLE_SRC)).out
 	./$(EXAMPLE_BIN_DIR)/$(basename $(EXAMPLE_SRC)).out
 
 bench:

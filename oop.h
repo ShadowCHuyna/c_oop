@@ -7,41 +7,53 @@
 #include <string.h>
 #include <stdbool.h>
 
+#ifndef OOP_PUBDEF
+    #define OOP_PUBDEF extern
+#endif
+
+#ifndef OOP_MALLOC
+    #define OOP_MALLOC(sz)       malloc(sz)
+    #define OOP_CALLOC(n, sz)    calloc(n, sz)
+    #define OOP_REALLOC(ptr, sz) realloc(ptr, sz)
+#endif
+
 // ================= HT =================
 
-typedef struct __VTableItem {
-    int key;
-    void* iface;
-} __VTableItem;
+typedef struct __VTableSlot {
+    unsigned int* key;
+    void** iface;
+    size_t count;
+    size_t capacity;
+} __VTableSlot;
 
-typedef struct __VTableByInterface {
-    __VTableItem* items;
-    int    mask;   // capacity - 1 (capacity всегда степень 2)
-    int    count;
-    unsigned int seed;
+typedef struct __VTable {
+    __VTableSlot* slots;
+    unsigned int    mask;   // capacity - 1 (capacity всегда степень 2);
+    size_t    count;
     bool isInit;
-} __VTableByInterface;
+} __VTable;
 
 // MurmurHash3 32-bit finalizer
-static inline unsigned int __OOP_vtable_hash(int key, unsigned int seed) {
-    unsigned int h = (unsigned int)key ^ seed;
-    h ^= h >> 16;
-    h *= 0x85ebca6b;
-    h ^= h >> 13;
-    h *= 0xc2b2ae35;
-    h ^= h >> 16;
-    return h;
+static inline unsigned int __OOP_vtable_hash(unsigned int key) {
+    key ^= key >> 16;
+    key *= 0x85ebca6b;
+    key ^= key >> 13;
+    key *= 0xc2b2ae35;
+    key ^= key >> 16;
+    return key;
 }
 
-static inline void** __OOP_vtable_find(__VTableByInterface* vt, int key) {
-    if (__builtin_expect(!vt->items, 0)) return NULL;
-
-    int i = __OOP_vtable_hash(key, vt->seed) & vt->mask;
-    if (vt->items[i].key == key) return &vt->items[i].iface;
+static inline void** __OOP_vtable_find(__VTable* ht, unsigned int key) {
+    if (__builtin_expect(!ht->slots, 0)) return NULL;
+    
+    int slot_i = __OOP_vtable_hash(key) & ht->mask;
+    __VTableSlot* slot = &ht->slots[slot_i];
+    for (size_t i = 0; i < slot->count; i++)
+        if(slot->key[i] == key) return &slot->iface[i];
     return NULL;
 }
 
-void** __OOP_vtable_put(__VTableByInterface* vt, int key);
+OOP_PUBDEF void** __OOP_vtable_put(__VTable* ht, unsigned int key);
 
 // ================= CONSTRUCTIONS =================
 
@@ -49,9 +61,9 @@ void** __OOP_vtable_put(__VTableByInterface* vt, int key);
 
 typedef struct Object Object;
 
-#define CLASS(ClassName)                                                                               \
-    extern __VTableByInterface __OOP_TOKEN_CONCAT(__VTable_, ClassName);                               \
-    extern void __OOP_TOKEN_CONCAT(__VTableInitializer_, ClassName)(__VTableByInterface* __vtablesHt); \
+#define CLASS(ClassName)                                                                    \
+    extern __VTable __OOP_TOKEN_CONCAT(__VTable_, ClassName);                               \
+    extern void __OOP_TOKEN_CONCAT(__VTableInitializer_, ClassName)(__VTable* __vtablesHt); \
     typedef struct ClassName
 
 #define INTERFACE(InterfaceName)                                                \
@@ -60,9 +72,9 @@ typedef struct Object Object;
 
 #define CONSTRUCTOR(ClassName) void __OOP_TOKEN_CONCAT(__Constructor_, ClassName)
 
-#define VTABLE(ClassName)                                                    \
-    __VTableByInterface __OOP_TOKEN_CONCAT(__VTable_, ClassName) = {0};      \
-    void __OOP_TOKEN_CONCAT(__VTableInitializer_, ClassName)(__VTableByInterface* __vtablesHt)
+#define VTABLE(ClassName)                                    \
+    __VTable __OOP_TOKEN_CONCAT(__VTable_, ClassName) = {0}; \
+    void __OOP_TOKEN_CONCAT(__VTableInitializer_, ClassName)(__VTable* __vtablesHt)
 
 // ================= INTERFACE =================
 
@@ -93,7 +105,7 @@ typedef struct Object Object;
     void** __vtable = __OOP_vtable_find(__vtablesHt, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName)); \
     if (__vtable == NULL) {                                                                            \
         __vtable = __OOP_vtable_put(__vtablesHt, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName));     \
-        *__vtable = malloc(sizeof(InterfaceName));                                                     \
+        *__vtable = OOP_MALLOC(sizeof(InterfaceName));                                                 \
         if (*__vtable == NULL) {                                                                       \
             fprintf(stderr, "%s:%d IMPLEMENT(%s) malloc vtable err: %s\n",                             \
                          __FILE__, __LINE__, #InterfaceName, strerror(errno));                         \
@@ -127,7 +139,7 @@ typedef struct Object Object;
 
 // ================= BASE =================
 
-#define ObjectFields __VTableByInterface *vTable; size_t size;
+#define ObjectFields __VTable *vTable; size_t size;
 CLASS(Object) { ObjectFields } Object;
 
 INTERFACE(IObject) {
@@ -140,60 +152,53 @@ CONSTRUCTOR(Object)(Object *obj);
 
 #ifdef OOP_IMPLEMENTATION
 
-#ifndef OOP_VTABLE_SIZE
-#define OOP_VTABLE_SIZE 16
+#ifndef OOP_VTABLE_INITIAL_SIZE
+    #define OOP_VTABLE_INITIAL_SIZE 16
+#endif
+#ifndef OOP_BUCKET_INITIAL_CAP
+    #define OOP_BUCKET_INITIAL_CAP 4
 #endif
 
-void** __OOP_vtable_put(__VTableByInterface* vt, int key) {
-    void** existing = __OOP_vtable_find(vt, key);
+
+OOP_PUBDEF void** __OOP_vtable_put(__VTable* ht, unsigned int key) {
+    void** existing = __OOP_vtable_find(ht, key);
     if (existing) return existing;
 
-    if (__builtin_expect(!vt->items, 0)) {
-        vt->mask = OOP_VTABLE_SIZE - 1;
-        vt->items = calloc(OOP_VTABLE_SIZE, sizeof(__VTableItem));
-        if (!vt->items) {
+    if (__builtin_expect(!ht->slots, 0)) {
+        ht->mask = OOP_VTABLE_INITIAL_SIZE - 1;
+        ht->slots = OOP_CALLOC(OOP_VTABLE_INITIAL_SIZE, sizeof(__VTableSlot));
+        if (!ht->slots) {
             fprintf(stderr, "__OOP_vtable_put calloc err: %s\n", strerror(errno));
             abort();
         }
-        vt->count = 0;
-        vt->seed = 0;
+        ht->count = 0;
     }
 
-    int old_count = vt->count;
-    __VTableItem* old_items = vt->items;
+    int slot_i = __OOP_vtable_hash(key) & ht->mask;
+    __VTableSlot* slot = &ht->slots[slot_i];
 
-    if (old_count * 2 > vt->mask)
-        vt->mask = (vt->mask + 1) * 2 - 1;
-
-    while (1) {
-        int cap = vt->mask + 1;
-        __VTableItem* new_items = calloc(cap, sizeof(__VTableItem));
-        if (!new_items) {
-            fprintf(stderr, "__OOP_vtable_put calloc err: %s\n", strerror(errno));
+    if (slot->count == slot->capacity) {
+        size_t new_cap = (slot->capacity == 0) ? OOP_BUCKET_INITIAL_CAP : slot->capacity * 2;
+        
+        unsigned int* new_keys = OOP_REALLOC(slot->key, new_cap * sizeof(unsigned int));
+        void** new_iface = OOP_REALLOC(slot->iface, new_cap * sizeof(void*));
+        
+        if (!new_keys || !new_iface) {
+            fprintf(stderr, "__OOP_vtable_put realloc err: %s\n", strerror(errno));
             abort();
         }
 
-        bool ok = true;
-        for (int i = 0; i < cap && ok; i++) {
-            int idx = __OOP_vtable_hash(old_items[i].key, vt->seed) & vt->mask;
-            if (new_items[idx].key) { ok = false; break; }
-            new_items[idx] = old_items[i];
-        }
-
-        if (ok) {
-            int idx = __OOP_vtable_hash(key, vt->seed) & vt->mask;
-            if (!new_items[idx].key) {
-                new_items[idx].key = key;
-                free(old_items);
-                vt->items = new_items;
-                vt->count = old_count + 1;
-                return &vt->items[idx].iface;
-            }
-        }
-
-        free(new_items);
-        vt->seed++;
+        slot->key = new_keys;
+        slot->iface = new_iface;
+        slot->capacity = new_cap;
     }
+
+    slot->key[slot->count] = key;
+    slot->iface[slot->count] = NULL;
+    slot->count++;
+    ht->count++;
+
+    return &slot->iface[slot->count - 1];
 }
 
 static int ObjectEquals(Object* self, Object* obj) {

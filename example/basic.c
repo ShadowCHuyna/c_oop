@@ -8,7 +8,7 @@ INTERFACE(IFigure) {
 } IFigure;
 
 CLASS(Rectangle) {
-    Object super;
+    Object super; // extends Object
     double width;
     double height;
 } Rectangle;
@@ -28,12 +28,12 @@ CONSTRUCTOR(Rectangle)(Rectangle* self, double width, double height) {
 }
 
 VTABLE(Rectangle) {
-    *IMPLEMENT(IFigure) = (IFigure){ .Area=(double (*)(Object*))RectangleArea };
-    IMPLEMENT(IObject)->Destructor = RectangleDestructor;
+    *IMPLEMENT(IFigure) = (IFigure){ .Area=(double (*)(Object*))RectangleArea }; // implement
+    IMPLEMENT(IObject)->Destructor = RectangleDestructor; // override IObject->Destructor
 }
 
 CLASS(Circle) {
-    Object super;
+    Object super; // extends Object
     double r;
 } Circle;
 
@@ -46,7 +46,7 @@ CONSTRUCTOR(Circle)(Circle* self, double r) {
 }
 
 VTABLE(Circle) {
-    *IMPLEMENT(IFigure) = (IFigure){ .Area=(double (*)(Object*))CircleArea };
+    *IMPLEMENT(IFigure) = (IFigure){ .Area=(double (*)(Object*))CircleArea }; // implement
 }
 
 int main() {
@@ -64,3 +64,11 @@ int main() {
     METHOD(objs[1], IObject)->Destructor(objs[1]);
     return 0;
 }
+/*
+$ make basic
+CONSTRUCTOR(Rectangle)
+CONSTRUCTOR(Circle)
+area: 6.000000
+area: 3.140000
+DESTRUCTOR(Rectangle)
+*/

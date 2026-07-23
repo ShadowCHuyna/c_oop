@@ -33,6 +33,16 @@ typedef struct __VTable {
     bool isInit;
 } __VTable;
 
+extern int  OOP_errno;
+extern char OOP_strerror[256];
+
+enum {
+    OOP_VTABLE_IMPLEMENT_ERR,
+    OOP_VTABLE_INIT_ERR,
+    OOP_VTABLE_PUT_ERR,
+    OOP_METHOD_ERR
+};
+
 // MurmurHash3 32-bit finalizer
 static inline unsigned int __OOP_vtable_hash(unsigned int key) {
     key ^= key >> 16;
@@ -105,11 +115,16 @@ typedef struct Object Object;
     void** __vtable = __OOP_vtable_find(__vtablesHt, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName)); \
     if (__vtable == NULL) {                                                                            \
         __vtable = __OOP_vtable_put(__vtablesHt, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName));     \
+        if(__vtable == NULL) {                                                                         \
+            sprintf(OOP_strerror, "%s:%d IMPLEMENT(%s) vtable put err: %s\n",                          \
+                         __FILE__, __LINE__, #InterfaceName, strerror(errno));                         \
+            OOP_errno = OOP_VTABLE_IMPLEMENT_ERR;                                                      \
+        }                                                                                              \
         *__vtable = OOP_MALLOC(sizeof(InterfaceName));                                                 \
         if (*__vtable == NULL) {                                                                       \
-            fprintf(stderr, "%s:%d IMPLEMENT(%s) malloc vtable err: %s\n",                             \
+            sprintf(OOP_strerror, "%s:%d IMPLEMENT(%s) malloc vtable err: %s\n",                       \
                          __FILE__, __LINE__, #InterfaceName, strerror(errno));                         \
-            abort();                                                                                   \
+            OOP_errno = OOP_VTABLE_IMPLEMENT_ERR;                                                      \
         }                                                                                              \
     }                                                                                                  \
     (InterfaceName*)*__vtable;                                                                         \
@@ -118,19 +133,19 @@ typedef struct Object Object;
 #define METHOD(Obj, InterfaceName) __extension__({                                                                  \
     void** __vtable = __OOP_vtable_find(((Object*)(Obj))->vTable, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName)); \
     if (__vtable == NULL) {                                                                                         \
-        fprintf(stderr, "%s:%d FATAL: METHOD(%s) not implemented\n", __FILE__, __LINE__, #InterfaceName);           \
-        abort();                                                                                                    \
+        sprintf(OOP_strerror, "%s:%d FATAL: METHOD(%s) not implemented\n", __FILE__, __LINE__, #InterfaceName);     \
+        OOP_errno = OOP_METHOD_ERR;                                                                                 \
     }                                                                                                               \
     ((InterfaceName*)*__vtable);                                                                                    \
 })
 
-#define SUPER_METHOD(ClassName, InterfaceName) __extension__({                                                                       \
-    void** __vtable = __OOP_vtable_find(&__OOP_TOKEN_CONCAT(__VTable_, ClassName), __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName)); \
-    if (__vtable == NULL) {                                                                                                          \
-        fprintf(stderr, "%s:%d FATAL: SUPER_METHOD(%s, %s) not implemented\n", __FILE__, __LINE__, #ClassName, #InterfaceName);      \
-        abort();                                                                                                                     \
-    }                                                                                                                                \
-    ((InterfaceName*)*__vtable);                                                                                                     \
+#define SUPER_METHOD(ClassName, InterfaceName) __extension__({                                                                        \
+    void** __vtable = __OOP_vtable_find(&__OOP_TOKEN_CONCAT(__VTable_, ClassName), __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName));  \
+    if (__vtable == NULL) {                                                                                                           \
+        sprintf(OOP_strerror, "%s:%d FATAL: SUPER_METHOD(%s, %s) not implemented\n", __FILE__, __LINE__, #ClassName, #InterfaceName); \
+        OOP_errno = OOP_METHOD_ERR;                                                                                                   \
+    }                                                                                                                                 \
+    ((InterfaceName*)*__vtable);                                                                                                      \
 })
 
 #define GET_VTABLE(Obj, InterfaceName) __OOP_vtable_find(((Object*)(Obj))->vTable, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName))
@@ -159,6 +174,8 @@ CONSTRUCTOR(Object)(Object *obj);
     #define OOP_BUCKET_INITIAL_CAP 4
 #endif
 
+int  OOP_errno;
+char OOP_strerror[256];
 
 OOP_PUBDEF void** __OOP_vtable_put(__VTable* ht, unsigned int key) {
     void** existing = __OOP_vtable_find(ht, key);
@@ -168,8 +185,9 @@ OOP_PUBDEF void** __OOP_vtable_put(__VTable* ht, unsigned int key) {
         ht->mask = OOP_VTABLE_INITIAL_SIZE - 1;
         ht->slots = OOP_CALLOC(OOP_VTABLE_INITIAL_SIZE, sizeof(__VTableSlot));
         if (!ht->slots) {
-            fprintf(stderr, "__OOP_vtable_put calloc err: %s\n", strerror(errno));
-            abort();
+            sprintf(OOP_strerror, "__OOP_vtable_put calloc err: %s\n", strerror(errno));
+            OOP_errno = OOP_VTABLE_INIT_ERR;
+            return NULL;
         }
         ht->count = 0;
     }
@@ -184,8 +202,11 @@ OOP_PUBDEF void** __OOP_vtable_put(__VTable* ht, unsigned int key) {
         void** new_iface = OOP_REALLOC(slot->iface, new_cap * sizeof(void*));
         
         if (!new_keys || !new_iface) {
-            fprintf(stderr, "__OOP_vtable_put realloc err: %s\n", strerror(errno));
-            abort();
+            free(new_keys);
+            free(new_iface);
+            sprintf(OOP_strerror, "__OOP_vtable_put realloc err: %s\n", strerror(errno));
+            OOP_errno = OOP_VTABLE_PUT_ERR;
+            return NULL;
         }
 
         slot->key = new_keys;

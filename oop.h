@@ -33,15 +33,16 @@ typedef struct __VTable {
     bool isInit;
 } __VTable;
 
-extern int  OOP_errno;
-extern char OOP_strerror[256];
-
-enum {
+enum OOP_ERRS {
+    OOP_FINE,
     OOP_VTABLE_IMPLEMENT_ERR,
     OOP_VTABLE_INIT_ERR,
     OOP_VTABLE_PUT_ERR,
     OOP_METHOD_ERR
 };
+
+extern enum OOP_ERRS OOP_errno;
+extern char OOP_strerror[256];
 
 // MurmurHash3 32-bit finalizer
 static inline unsigned int __OOP_vtable_hash(unsigned int key) {
@@ -54,7 +55,7 @@ static inline unsigned int __OOP_vtable_hash(unsigned int key) {
 }
 
 static inline void** __OOP_vtable_find(__VTable* ht, unsigned int key) {
-    if (__builtin_expect(!ht->slots, 0)) return NULL;
+    if (!ht->slots) return NULL;
     
     int slot_i = __OOP_vtable_hash(key) & ht->mask;
     __VTableSlot* slot = &ht->slots[slot_i];
@@ -119,12 +120,13 @@ typedef struct Object Object;
             sprintf(OOP_strerror, "%s:%d IMPLEMENT(%s) vtable put err: %s\n",                          \
                          __FILE__, __LINE__, #InterfaceName, strerror(errno));                         \
             OOP_errno = OOP_VTABLE_IMPLEMENT_ERR;                                                      \
-        }                                                                                              \
-        *__vtable = OOP_MALLOC(sizeof(InterfaceName));                                                 \
-        if (*__vtable == NULL) {                                                                       \
-            sprintf(OOP_strerror, "%s:%d IMPLEMENT(%s) malloc vtable err: %s\n",                       \
-                         __FILE__, __LINE__, #InterfaceName, strerror(errno));                         \
-            OOP_errno = OOP_VTABLE_IMPLEMENT_ERR;                                                      \
+        } else {                                                                                       \
+            *__vtable = OOP_MALLOC(sizeof(InterfaceName));                                             \
+            if (*__vtable == NULL) {                                                                   \
+                sprintf(OOP_strerror, "%s:%d IMPLEMENT(%s) malloc vtable err: %s\n",                   \
+                            __FILE__, __LINE__, #InterfaceName, strerror(errno));                      \
+                OOP_errno = OOP_VTABLE_IMPLEMENT_ERR;                                                  \
+            }                                                                                          \
         }                                                                                              \
     }                                                                                                  \
     (InterfaceName*)*__vtable;                                                                         \
@@ -174,14 +176,14 @@ CONSTRUCTOR(Object)(Object *obj);
     #define OOP_BUCKET_INITIAL_CAP 4
 #endif
 
-int  OOP_errno;
-char OOP_strerror[256];
+enum OOP_ERRS OOP_errno = OOP_FINE;
+char OOP_strerror[256] = {0};
 
 OOP_PUBDEF void** __OOP_vtable_put(__VTable* ht, unsigned int key) {
     void** existing = __OOP_vtable_find(ht, key);
     if (existing) return existing;
 
-    if (__builtin_expect(!ht->slots, 0)) {
+    if (!ht->slots) {
         ht->mask = OOP_VTABLE_INITIAL_SIZE - 1;
         ht->slots = OOP_CALLOC(OOP_VTABLE_INITIAL_SIZE, sizeof(__VTableSlot));
         if (!ht->slots) {

@@ -27,14 +27,16 @@ CPPFLAGS := \
 	-g \
 	-I$(INC_DIR)
 
-.PHONY: all clean basic bench
+.PHONY: all clean bench \
+	figure \
+	point	
 
-all: basic
+all: figure
 
-basic:           EXAMPLE_SRC := basic.c
+figure:          EXAMPLE_SRC := figure.c
 point:           EXAMPLE_SRC := point.c
 
-basic point:
+figure point:
 	@mkdir -p $(dir $(EXAMPLE_BIN_DIR)/$(basename $(EXAMPLE_SRC)).out)
 	$(CC) \
 		$(EXAMPLE_DIR)/$(EXAMPLE_SRC) \

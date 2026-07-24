@@ -1,3 +1,8 @@
+/*
+$ make figure
+before move: Point(0.000000, 0.000000)
+after move: Point(3.000000, 4.000000)
+*/
 #define OOP_IMPLEMENTATION
 #include "oop.h"
 #include <stdio.h>

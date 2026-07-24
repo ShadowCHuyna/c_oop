@@ -68,81 +68,79 @@ OOP_PUBDEF void** __OOP_vtable_put(__VTable* ht, unsigned int key);
 
 // ================= CONSTRUCTIONS =================
 
-#define __OOP_TOKEN_CONCAT(a, b) a##b
-
 typedef struct Object Object;
 
-#define CLASS(ClassName)                                                                    \
-    extern __VTable __OOP_TOKEN_CONCAT(__VTable_, ClassName);                               \
-    extern void __OOP_TOKEN_CONCAT(__VTableInitializer_, ClassName)(__VTable* __vtablesHt); \
+#define CLASS(ClassName)                                                \
+    extern __VTable __VTable_##ClassName;                               \
+    extern void __VTableInitializer_##ClassName(__VTable* __vtablesHt); \
     typedef struct ClassName
 
-#define INTERFACE(InterfaceName)                                                \
-    enum { __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName) = __COUNTER__ + 1 }; \
+#define INTERFACE(InterfaceName)                            \
+    enum { __INTERFACE_##InterfaceName = __COUNTER__ + 1 }; \
     typedef struct InterfaceName
 
-#define CONSTRUCTOR(ClassName) void __OOP_TOKEN_CONCAT(__Constructor_, ClassName)
+#define CONSTRUCTOR(ClassName) void __Constructor_##ClassName
 
-#define VTABLE(ClassName)                                    \
-    __VTable __OOP_TOKEN_CONCAT(__VTable_, ClassName) = {0}; \
-    void __OOP_TOKEN_CONCAT(__VTableInitializer_, ClassName)(__VTable* __vtablesHt)
+#define VTABLE(ClassName)                \
+    __VTable __VTable_##ClassName = {0}; \
+    void __VTableInitializer_##ClassName(__VTable* __vtablesHt)
 
 // ================= INTERFACE =================
 
-#define CONSTRUCT(ClassName, self, ...) do {                              \
-    Object *__super = (Object *)(self);                                   \
-    __super->vTable = &__OOP_TOKEN_CONCAT(__VTable_, ClassName);          \
-    __super->size = sizeof(ClassName);                                    \
-    __OOP_TOKEN_CONCAT(__Constructor_, ClassName)((self), ##__VA_ARGS__); \
-    __OOP_TOKEN_CONCAT(__VTable_, ClassName).isInit = true;               \
+#define CONSTRUCT(ClassName, self, ...) do {          \
+    Object *__super = (Object *)(self);               \
+    __super->vTable = &__VTable_##ClassName;          \
+    __super->size = sizeof(ClassName);                \
+    __Constructor_##ClassName((self), ##__VA_ARGS__); \
+    __VTable_##ClassName.isInit = true;               \
 } while(0)
 
-#define SETUP_VTABLE(ClassName, self) do {                                                              \
-    if (!__OOP_TOKEN_CONCAT(__VTable_, ClassName).isInit) {                                             \
-        __OOP_TOKEN_CONCAT(__VTableInitializer_, ClassName)(&__OOP_TOKEN_CONCAT(__VTable_, ClassName)); \
-        __OOP_TOKEN_CONCAT(__VTable_, ClassName).isInit = true;                                         \
-    }                                                                                                   \
-    if(!((Object*)(self))->vTable->isInit)                                                              \
-        __OOP_TOKEN_CONCAT(__VTableInitializer_, ClassName)(((Object*)(self))->vTable);                 \
+#define SETUP_VTABLE(ClassName, self) do {                          \
+    if (!__VTable_##ClassName.isInit) {                             \
+        __VTableInitializer_##ClassName(&__VTable_##ClassName);     \
+        __VTable_##ClassName.isInit = true;                         \
+    }                                                               \
+    if(!((Object*)(self))->vTable->isInit)                          \
+        __VTableInitializer_##ClassName(((Object*)(self))->vTable); \
 } while(0)
 
-#define SUPER(ClassName, ParentClassName, self, ...) do {                                         \
-    __OOP_TOKEN_CONCAT(__Constructor_, ParentClassName)((ParentClassName*)(self), ##__VA_ARGS__); \
-    if(!((Object*)(self))->vTable->isInit)                                                        \
-        SETUP_VTABLE(ClassName, self);                                                            \
+#define SUPER(ClassName, ParentClassName, self, ...) do {                     \
+    __Constructor_##ParentClassName((ParentClassName*)(self), ##__VA_ARGS__); \
+    if(!((Object*)(self))->vTable->isInit)                                    \
+        SETUP_VTABLE(ClassName, self);                                        \
 } while(0)
 
-#define IMPLEMENT(InterfaceName) __extension__({                                                       \
-    void** __vtable = __OOP_vtable_find(__vtablesHt, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName)); \
-    if (__vtable == NULL) {                                                                            \
-        __vtable = __OOP_vtable_put(__vtablesHt, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName));     \
-        if(__vtable == NULL) {                                                                         \
-            sprintf(OOP_strerror, "%s:%d IMPLEMENT(%s) vtable put err: %s\n",                          \
-                         __FILE__, __LINE__, #InterfaceName, strerror(errno));                         \
-            OOP_errno = OOP_VTABLE_IMPLEMENT_ERR;                                                      \
-        } else {                                                                                       \
-            *__vtable = OOP_MALLOC(sizeof(InterfaceName));                                             \
-            if (*__vtable == NULL) {                                                                   \
-                sprintf(OOP_strerror, "%s:%d IMPLEMENT(%s) malloc vtable err: %s\n",                   \
-                            __FILE__, __LINE__, #InterfaceName, strerror(errno));                      \
-                OOP_errno = OOP_VTABLE_IMPLEMENT_ERR;                                                  \
-            }                                                                                          \
-        }                                                                                              \
-    }                                                                                                  \
-    (InterfaceName*)*__vtable;                                                                         \
+#define IMPLEMENT(InterfaceName) __extension__({                                     \
+    void** __vtable = __OOP_vtable_find(__vtablesHt, __INTERFACE_##InterfaceName);   \
+    if (__vtable == NULL) {                                                          \
+        __vtable = __OOP_vtable_put(__vtablesHt, __INTERFACE_##InterfaceName);       \
+        if(__vtable == NULL) {                                                       \
+            sprintf(OOP_strerror, "%s:%d IMPLEMENT(%s) vtable put err: %s\n",        \
+                         __FILE__, __LINE__, #InterfaceName, strerror(errno));       \
+            OOP_errno = OOP_VTABLE_IMPLEMENT_ERR;                                    \
+        } else {                                                                     \
+            *__vtable = OOP_MALLOC(sizeof(InterfaceName));                           \
+            if (*__vtable == NULL) {                                                 \
+                sprintf(OOP_strerror, "%s:%d IMPLEMENT(%s) malloc vtable err: %s\n", \
+                            __FILE__, __LINE__, #InterfaceName, strerror(errno));    \
+                OOP_errno = OOP_VTABLE_IMPLEMENT_ERR;                                \
+            }                                                                        \
+        }                                                                            \
+    }                                                                                \
+    (InterfaceName*)*__vtable;                                                       \
 })
 
-#define METHOD(Obj, InterfaceName) __extension__({                                                                  \
-    void** __vtable = __OOP_vtable_find(((Object*)(Obj))->vTable, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName)); \
-    if (__vtable == NULL) {                                                                                         \
-        sprintf(OOP_strerror, "%s:%d FATAL: METHOD(%s) not implemented\n", __FILE__, __LINE__, #InterfaceName);     \
-        OOP_errno = OOP_METHOD_ERR;                                                                                 \
-    }                                                                                                               \
-    ((InterfaceName*)*__vtable);                                                                                    \
+#define METHOD(Obj, InterfaceName) __extension__({                                                              \
+    void** __vtable = __OOP_vtable_find(((Object*)(Obj))->vTable, __INTERFACE_##InterfaceName);                 \
+    if (__vtable == NULL) {                                                                                     \
+        sprintf(OOP_strerror, "%s:%d FATAL: METHOD(%s) not implemented\n", __FILE__, __LINE__, #InterfaceName); \
+        OOP_errno = OOP_METHOD_ERR;                                                                             \
+    }                                                                                                           \
+    ((InterfaceName*)*__vtable);                                                                                \
 })
 
 #define SUPER_METHOD(ClassName, InterfaceName) __extension__({                                                                        \
-    void** __vtable = __OOP_vtable_find(&__OOP_TOKEN_CONCAT(__VTable_, ClassName), __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName));  \
+    void** __vtable = __OOP_vtable_find(&__VTable_##ClassName, __INTERFACE_##InterfaceName);                                          \
     if (__vtable == NULL) {                                                                                                           \
         sprintf(OOP_strerror, "%s:%d FATAL: SUPER_METHOD(%s, %s) not implemented\n", __FILE__, __LINE__, #ClassName, #InterfaceName); \
         OOP_errno = OOP_METHOD_ERR;                                                                                                   \
@@ -150,9 +148,9 @@ typedef struct Object Object;
     ((InterfaceName*)*__vtable);                                                                                                      \
 })
 
-#define GET_VTABLE(Obj, InterfaceName) __OOP_vtable_find(((Object*)(Obj))->vTable, __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName))
+#define GET_VTABLE(Obj, InterfaceName) __OOP_vtable_find(((Object*)(Obj))->vTable, __INTERFACE_##InterfaceName)
 
-#define GET_SUPER_VTABLE(ClassName, InterfaceName) __OOP_vtable_find(&__OOP_TOKEN_CONCAT(__VTable_, ClassName), __OOP_TOKEN_CONCAT(__INTERFACE_, InterfaceName))
+#define GET_SUPER_VTABLE(ClassName, InterfaceName) __OOP_vtable_find(&__VTable_##ClassName, __INTERFACE_##InterfaceName)
 
 // ================= BASE =================
 

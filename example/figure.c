@@ -1,3 +1,11 @@
+/*
+$ make basic
+CONSTRUCTOR(Rectangle)
+CONSTRUCTOR(Circle)
+area: 6.000000
+area: 3.140000
+DESTRUCTOR(Rectangle)
+*/
 #define OOP_IMPLEMENTATION
 #include "oop.h"
 
@@ -64,11 +72,3 @@ int main() {
     METHOD(objs[1], IObject)->Destructor(objs[1]);
     return 0;
 }
-/*
-$ make basic
-CONSTRUCTOR(Rectangle)
-CONSTRUCTOR(Circle)
-area: 6.000000
-area: 3.140000
-DESTRUCTOR(Rectangle)
-*/

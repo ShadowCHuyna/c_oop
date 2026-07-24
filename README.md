@@ -50,7 +50,7 @@ int main() {
 ## Run
 
 ```bash
-make basic      # build and run example/basic.c
+make figure     # build and run example/figure.c
 make point      # build and run example/point.c
 make bench      # C vs C++ vtable dispatch benchmark
 ```

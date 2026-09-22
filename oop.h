@@ -7,30 +7,53 @@
 #include <string.h>
 #include <stdbool.h>
 
-#ifndef OOP_PUBDEF
-    #define OOP_PUBDEF extern
-#endif
-
 #ifndef OOP_MALLOC
     #define OOP_MALLOC(sz)       malloc(sz)
     #define OOP_CALLOC(n, sz)    calloc(n, sz)
     #define OOP_REALLOC(ptr, sz) realloc(ptr, sz)
 #endif
 
-// ================= HT =================
+// The class vtables are implemented on top of the public-domain hash table
+// ht.h (https://github.com/tsoding/ht.h). Its helpers are `static` and used
+// through macros, so (as ht.h's docs recommend) the implementation is embedded
+// into every translation unit that includes oop.h. Hash-table storage goes
+// through OOP_MALLOC like the rest of the library.
+#ifndef HT_MALLOC
+    #define HT_MALLOC OOP_MALLOC
+    #define HT_FREE   free
+#endif
+#define HT_PUBDEF static
+#define HT_IMPLEMENTATION
+// ht.h defines many helpers we don't use, silence -Wunused-function.
+#if defined(_MSC_VER)
+    #pragma warning(push)
+    #pragma warning(disable: 4505) // unreferenced local function has been removed
+#endif
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic push
+    #pragma GCC diagnostic ignored "-Wunused-function"
+#endif
+#include "ht.h"
+#if defined(__GNUC__) || defined(__clang__)
+    #pragma GCC diagnostic pop
+#endif
+#if defined(_MSC_VER)
+    #pragma warning(pop)
+#endif
 
-typedef struct __VTableSlot {
-    unsigned int* key;
-    void** iface;
-    size_t count;
-    size_t capacity;
-} __VTableSlot;
+#ifndef OOP_PUBDEF
+    #define OOP_PUBDEF extern
+#endif
+
+// ================= VTABLE =================
+// A vtable is a hash table mapping an interface id (unsigned int) to the
+// heap-allocated interface implementation (void*).
+
+typedef Ht(unsigned int, void*) __VTableHt;
 
 typedef struct __VTable {
-    __VTableSlot* slots;
-    unsigned int    mask;   // capacity - 1 (capacity всегда степень 2);
-    size_t    count;
-    bool isInit;
+    __VTableHt ht;       // interface-id -> interface-impl
+    bool        isInit;  // has __VTableInitializer_##ClassName() been called?
 } __VTable;
 
 enum OOP_ERRS {
@@ -44,27 +67,11 @@ enum OOP_ERRS {
 extern enum OOP_ERRS OOP_errno;
 extern char OOP_strerror[256];
 
-// MurmurHash3 32-bit finalizer
-static inline unsigned int __OOP_vtable_hash(unsigned int key) {
-    key ^= key >> 16;
-    key *= 0x85ebca6b;
-    key ^= key >> 13;
-    key *= 0xc2b2ae35;
-    key ^= key >> 16;
-    return key;
+static inline void** __OOP_vtable_find(__VTable* vtable, unsigned int key) {
+    return ht_find(&vtable->ht, key);
 }
 
-static inline void** __OOP_vtable_find(__VTable* ht, unsigned int key) {
-    if (!ht->slots) return NULL;
-    
-    int slot_i = __OOP_vtable_hash(key) & ht->mask;
-    __VTableSlot* slot = &ht->slots[slot_i];
-    for (size_t i = 0; i < slot->count; i++)
-        if(slot->key[i] == key) return &slot->iface[i];
-    return NULL;
-}
-
-OOP_PUBDEF void** __OOP_vtable_put(__VTable* ht, unsigned int key);
+OOP_PUBDEF void** __OOP_vtable_put(__VTable* vtable, unsigned int key);
 
 // ================= CONSTRUCTIONS =================
 
@@ -75,6 +82,7 @@ typedef struct Object Object;
     extern void __VTableInitializer_##ClassName(__VTable* __vtablesHt); \
     typedef struct ClassName
 
+// @TODO `__INTERFACE_##InterfaceName` крайне плохое решение!
 #define INTERFACE(InterfaceName)                            \
     enum { __INTERFACE_##InterfaceName = __COUNTER__ + 1 }; \
     typedef struct InterfaceName
@@ -167,59 +175,17 @@ CONSTRUCTOR(Object)(Object *obj);
 
 #ifdef OOP_IMPLEMENTATION
 
-#ifndef OOP_VTABLE_INITIAL_SIZE
-    #define OOP_VTABLE_INITIAL_SIZE 16
-#endif
-#ifndef OOP_BUCKET_INITIAL_CAP
-    #define OOP_BUCKET_INITIAL_CAP 4
-#endif
-
 enum OOP_ERRS OOP_errno = OOP_FINE;
 char OOP_strerror[256] = {0};
 
-OOP_PUBDEF void** __OOP_vtable_put(__VTable* ht, unsigned int key) {
-    void** existing = __OOP_vtable_find(ht, key);
-    if (existing) return existing;
-
-    if (!ht->slots) {
-        ht->mask = OOP_VTABLE_INITIAL_SIZE - 1;
-        ht->slots = OOP_CALLOC(OOP_VTABLE_INITIAL_SIZE, sizeof(__VTableSlot));
-        if (!ht->slots) {
-            sprintf(OOP_strerror, "__OOP_vtable_put calloc err: %s\n", strerror(errno));
-            OOP_errno = OOP_VTABLE_INIT_ERR;
-            return NULL;
-        }
-        ht->count = 0;
+OOP_PUBDEF void** __OOP_vtable_put(__VTable* vtable, unsigned int key) {
+    void** slot = ht_put(&vtable->ht, key);
+    if (slot == NULL) { // ht_put is not expected to fail, but stay safe anyway
+        sprintf(OOP_strerror, "%s:%d __OOP_vtable_put err: %s\n",
+                __FILE__, __LINE__, strerror(errno));
+        OOP_errno = OOP_VTABLE_PUT_ERR;
     }
-
-    int slot_i = __OOP_vtable_hash(key) & ht->mask;
-    __VTableSlot* slot = &ht->slots[slot_i];
-
-    if (slot->count == slot->capacity) {
-        size_t new_cap = (slot->capacity == 0) ? OOP_BUCKET_INITIAL_CAP : slot->capacity * 2;
-        
-        unsigned int* new_keys = OOP_REALLOC(slot->key, new_cap * sizeof(unsigned int));
-        void** new_iface = OOP_REALLOC(slot->iface, new_cap * sizeof(void*));
-        
-        if (!new_keys || !new_iface) {
-            free(new_keys);
-            free(new_iface);
-            sprintf(OOP_strerror, "__OOP_vtable_put realloc err: %s\n", strerror(errno));
-            OOP_errno = OOP_VTABLE_PUT_ERR;
-            return NULL;
-        }
-
-        slot->key = new_keys;
-        slot->iface = new_iface;
-        slot->capacity = new_cap;
-    }
-
-    slot->key[slot->count] = key;
-    slot->iface[slot->count] = NULL;
-    slot->count++;
-    ht->count++;
-
-    return &slot->iface[slot->count - 1];
+    return slot;
 }
 
 static int ObjectEquals(Object* self, Object* obj) {

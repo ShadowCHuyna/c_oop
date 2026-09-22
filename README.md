@@ -1,6 +1,8 @@
 # pooplib
 
-A single header C library for object-oriented programming.
+A single header C library for object-oriented programming. Class vtables are
+hash tables built on top of [ht.h](https://github.com/tsoding/ht.h), which is
+embedded automatically (no separate setup needed).
 
 ## Quick Start
 

@@ -30,14 +30,24 @@ CPPFLAGS := \
 .PHONY: all clean bench \
 	figure \
 	point \
-	multi_tu
+	multi_tu \
+	ast \
+	rpg \
+	logger \
+	state_machine \
+	events
 
 all: figure
 
 figure:          EXAMPLE_SRC := figure.c
 point:           EXAMPLE_SRC := point.c
+ast:             EXAMPLE_SRC := ast.c
+rpg:             EXAMPLE_SRC := rpg.c
+logger:          EXAMPLE_SRC := logger.c
+state_machine:   EXAMPLE_SRC := state_machine.c
+events:          EXAMPLE_SRC := events.c
 
-figure point:
+figure point ast rpg logger state_machine events:
 	@mkdir -p $(dir $(EXAMPLE_BIN_DIR)/$(basename $(EXAMPLE_SRC)).out)
 	$(CC) \
 		$(EXAMPLE_DIR)/$(EXAMPLE_SRC) \

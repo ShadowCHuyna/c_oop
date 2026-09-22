@@ -56,9 +56,14 @@ int main() {
 ## Run
 
 ```bash
-make figure     # build and run example/figure.c
+make figure     # build and run example/figure.c (inheritance, override, SUPER_METHOD)
 make point      # build and run example/point.c
 make multi_tu   # cross-TU dispatch test (interfaces declared in different orders)
+make ast        # expression tree calculator (Composite, recursive METHOD, Equals/ToString overrides, destructor chain)
+make rpg        # battle simulation (multi-level inheritance, SUPER_METHOD, heterogeneous Object* array, GET_VTABLE)
+make logger     # logger with decorators (composition & delegation, FileWriter destructor releases FILE*)
+make state_machine  # finite state machine (runtime polymorphic state swap, ToString override)
+make events     # event bus / observer pattern (unrelated classes behind one interface, attach/detach)
 make bench      # C vs C++ vtable dispatch benchmark
 ```
 

@@ -35,7 +35,8 @@ CPPFLAGS := \
 	rpg \
 	logger \
 	state_machine \
-	events
+	events \
+	iface_scale
 
 all: figure
 
@@ -71,6 +72,14 @@ bench:
 	@$(BUILD_DIR)/tests/c_test
 	@echo "--- C++ (virtual) ---"
 	@$(BUILD_DIR)/tests/cpp_test
+
+# How the number of interfaces affects dispatch speed:
+# generates programs with K interfaces (K=1,10,100,1000), measures METHOD
+# dispatch ns/call for each. Development iteration:
+#   K_LIST="1 100 2000" make iface_scale
+iface_scale:
+	@mkdir -p $(BUILD_DIR)/iface_scale
+	bash $(TESTS_DIR)/iface_scale/run.sh $(BUILD_DIR)/iface_scale $(INC_DIR) $(CC)
 
 clean:
 	rm -rf $(BUILD_DIR)

@@ -1,5 +1,7 @@
 # pooplib
 
+> Русская версия: [RU_README.md](RU_README.md)
+
 A single header C library for object-oriented programming. Class vtables are
 plain arrays: every interface gets a weak sentinel byte placed into the
 linker-built `oop_ifaces` section, and the sentinel's offset within that
@@ -106,3 +108,16 @@ All objects inherit from `Object` (which holds `vTable` and `size`). The built-i
 ## Benchmark
 
 `make bench` compiles a 1 billion iteration vtable dispatch loop in both C (oop.h) and C++ (virtual methods) and prints nanoseconds-per-call.
+
+## Interface count vs dispatch speed
+
+`make iface_scale` generates programs with K interfaces (K = 1, 10, 100, 1000, adjustable via `K_LIST="1 100 2000"`), where a class implements all K of them, and measures `METHOD` dispatch time. The vtable size is fixed by the whole program: it equals the number of interfaces in the binary + 1 slot for `IObject`. Sources: `tests/iface_scale/gen.sh` (program generator), `tests/iface_scale/run.sh` (runner). Compiler override: `make CC=clang iface_scale`.
+
+Result: dispatch speed does **not** depend on the number of interfaces. Every measurement is flat at ~2.2–3.0 ns/call from K = 1 to K = 1000 — the jitter between runs sits inside the noise band of the same interface (see K = 1, where `all->mid` and `all->last` time the *same* interface `I0` and still differ by ~0.3 ns). The interface id is a compile-time constant (offset of the weak sentinel inside the `oop_ifaces` section), so a call is one array load + one indirect call; interface count never enters the hot path.
+
+| K interfaces | vtable slots (incl. IObject) | gcc ns/call | clang ns/call |
+|---|---|---|---|
+| 1 | 2 | 2.6–3.0 | 2.2–2.6 |
+| 10 | 11 | 2.2–2.7 | — |
+| 100 | 101 | 2.2–2.7 | 2.4–2.7 |
+| 1000 | 1001 | 2.2–2.7 | 2.4–2.8 |

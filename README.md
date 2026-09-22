@@ -1,8 +1,12 @@
 # pooplib
 
 A single header C library for object-oriented programming. Class vtables are
-hash tables built on top of [ht.h](https://github.com/tsoding/ht.h), which is
-embedded automatically (no separate setup needed).
+plain arrays: every interface gets a weak sentinel byte placed into the
+linker-built `oop_ifaces` section, and the sentinel's offset within that
+section is the interface's id — identical in every translation unit
+regardless of include order. Dispatch is one array load + one indirect call
+(~2.3 ns/call). Requires GCC/Clang with a GNU-compatible linker
+(GNU ld/gold/lld); MSVC is not supported.
 
 ## Quick Start
 

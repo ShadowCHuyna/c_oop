@@ -14,49 +14,29 @@
     #define OOP_REALLOC(ptr, sz) realloc(ptr, sz)
 #endif
 
-// The class vtables are implemented on top of the public-domain hash table
-// ht.h (https://github.com/tsoding/ht.h). Its helpers are `static` and used
-// through macros, so (as ht.h's docs recommend) the implementation is embedded
-// into every translation unit that includes oop.h. Hash-table storage goes
-// through OOP_MALLOC like the rest of the library.
-#ifndef HT_MALLOC
-    #define HT_MALLOC OOP_MALLOC
-    #define HT_FREE   free
-#endif
-#define HT_PUBDEF static
-#define HT_IMPLEMENTATION
-// ht.h defines many helpers we don't use, silence -Wunused-function.
-#if defined(_MSC_VER)
-    #pragma warning(push)
-    #pragma warning(disable: 4505) // unreferenced local function has been removed
-#endif
-#if defined(__GNUC__) || defined(__clang__)
-    #pragma GCC diagnostic push
-    #pragma GCC diagnostic ignored "-Wunused-function"
-#endif
-#include "ht.h"
-#if defined(__GNUC__) || defined(__clang__)
-    #pragma GCC diagnostic pop
-#endif
-#if defined(_MSC_VER)
-    #pragma warning(pop)
-#endif
-
 #ifndef OOP_PUBDEF
     #define OOP_PUBDEF extern
 #endif
 
 // ================= VTABLE =================
-// A vtable is a hash table mapping an interface id to the heap-allocated
-// interface implementation (void*). The id is the address of the interface's
-// sentinel (see OOP_IFACE_SENTINEL below): it's the same in every translation
-// unit because weak/selectany symbols merge at link time.
+// A class vtable is a plain array that maps an interface id to the
+// heap-allocated interface implementation (void*). The id is the byte-offset
+// of the interface's weak sentinel within the single linker-built `oop_ifaces`
+// section (see OOP_IFACE_SENTINEL / OOP_IFACE_ID below). Because the weak
+// symbols merge at link time, the offset is identical in every translation
+// unit no matter in which order headers are included, so dispatch is one array
+// load + one indirect call — no hashing, no per-TU counters.
+//
+// Requires a GNU-compatible linker (GNU ld/gold/lld, i.e. gcc/clang) that
+// defines the __start_/__stop_ symbols around orphan sections.
 
-typedef Ht(uintptr_t, void*) __VTableHt;
+extern unsigned char __start_oop_ifaces[];
+extern unsigned char __stop_oop_ifaces[];
 
 typedef struct __VTable {
-    __VTableHt ht;       // interface-id -> interface-impl
-    bool        isInit;  // has __VTableInitializer_##ClassName() been called?
+    void** slots;    // interface-id -> interface-impl
+    size_t nslots;   // capacity == size of the merged `oop_ifaces` section
+    bool   isInit;   // has __VTableInitializer_##ClassName() been called?
 } __VTable;
 
 enum OOP_ERRS {
@@ -71,7 +51,8 @@ extern enum OOP_ERRS OOP_errno;
 extern char OOP_strerror[256];
 
 static inline void** __OOP_vtable_find(__VTable* vtable, uintptr_t key) {
-    return ht_find(&vtable->ht, key);
+    if (vtable->slots == NULL || key >= vtable->nslots) return NULL;
+    return vtable->slots[key] ? &vtable->slots[key] : NULL;
 }
 
 OOP_PUBDEF void** __OOP_vtable_put(__VTable* vtable, uintptr_t key);
@@ -85,26 +66,26 @@ typedef struct Object Object;
     extern void __VTableInitializer_##ClassName(__VTable* __vtablesHt); \
     typedef struct ClassName
 
-// Every interface gets a tiny sentinel variable, the address of which serves
-// as its unique id. Declared weak (GCC/Clang) or selectany (MSVC) in every
-// translation unit, the linker merges them into a single symbol, so
-// &__INTERFACE_##Name is the same value in all TUs no matter in which order
-// headers are included (unlike a per-TU __COUNTER__ based id).
+// Every interface gets a tiny weak sentinel byte placed into the `oop_ifaces`
+// section. The linker gathers the bytes of every TU into one section and binds
+// every weak symbol to a single copy, so the sentinel's offset within that
+// section (see OOP_IFACE_ID) is the same in every TU — no matter in which
+// order the headers were included (unlike a per-TU __COUNTER__ based id).
 #if defined(__GNUC__) || defined(__clang__)
     #define OOP_IFACE_SENTINEL(Name) \
-        __attribute__((weak)) unsigned char __INTERFACE_##Name;
+        __attribute__((weak, section("oop_ifaces"))) unsigned char __INTERFACE_##Name = 0;
 #elif defined(_MSC_VER)
-    #define OOP_IFACE_SENTINEL(Name) \
-        __declspec(selectany) unsigned char __INTERFACE_##Name = 0;
+    #error "oop.h linear vtable requires a GNU-compatible linker (gcc/clang); MSVC is not supported"
 #else
-    #error "oop.h requires weak (GCC/Clang) or selectany (MSVC) symbols for interface ids"
+    #error "oop.h requires GCC/Clang + GNU ld for the linear vtable"
 #endif
 
 #define INTERFACE(InterfaceName)      \
     OOP_IFACE_SENTINEL(InterfaceName) \
     typedef struct InterfaceName
 
-#define OOP_IFACE_ID(InterfaceName) ((uintptr_t)&__INTERFACE_##InterfaceName)
+#define OOP_IFACE_ID(InterfaceName) \
+    ((uintptr_t)(&__INTERFACE_##InterfaceName - __start_oop_ifaces))
 
 #define CONSTRUCTOR(ClassName) void __Constructor_##ClassName
 
@@ -198,13 +179,23 @@ enum OOP_ERRS OOP_errno = OOP_FINE;
 char OOP_strerror[256] = {0};
 
 OOP_PUBDEF void** __OOP_vtable_put(__VTable* vtable, uintptr_t key) {
-    void** slot = ht_put(&vtable->ht, key);
-    if (slot == NULL) { // ht_put is not expected to fail, but stay safe anyway
-        sprintf(OOP_strerror, "%s:%d __OOP_vtable_put err: %s\n",
-                __FILE__, __LINE__, strerror(errno));
-        OOP_errno = OOP_VTABLE_PUT_ERR;
+    if (vtable->slots == NULL) {
+        vtable->nslots = (size_t)(__stop_oop_ifaces - __start_oop_ifaces);
+        if (vtable->nslots == 0) vtable->nslots = 1; // defensive
+        vtable->slots = OOP_CALLOC(vtable->nslots, sizeof(void*));
+        if (vtable->slots == NULL) {
+            sprintf(OOP_strerror, "%s:%d __OOP_vtable_put calloc err: %s\n",
+                    __FILE__, __LINE__, strerror(errno));
+            OOP_errno = OOP_VTABLE_PUT_ERR;
+            return NULL;
+        }
     }
-    return slot;
+    if (key >= vtable->nslots) { // cannot happen: key is an offset inside the section
+        sprintf(OOP_strerror, "%s:%d __OOP_vtable_put key out of range\n", __FILE__, __LINE__);
+        OOP_errno = OOP_VTABLE_PUT_ERR;
+        return NULL;
+    }
+    return &vtable->slots[key];
 }
 
 static int ObjectEquals(Object* self, Object* obj) {

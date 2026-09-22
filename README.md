@@ -54,6 +54,7 @@ int main() {
 ```bash
 make figure     # build and run example/figure.c
 make point      # build and run example/point.c
+make multi_tu   # cross-TU dispatch test (interfaces declared in different orders)
 make bench      # C vs C++ vtable dispatch benchmark
 ```
 

@@ -29,7 +29,8 @@ CPPFLAGS := \
 
 .PHONY: all clean bench \
 	figure \
-	point	
+	point \
+	multi_tu
 
 all: figure
 
@@ -43,6 +44,14 @@ figure point:
 		$(CFLAGS) \
 		-o $(EXAMPLE_BIN_DIR)/$(basename $(EXAMPLE_SRC)).out
 	./$(EXAMPLE_BIN_DIR)/$(basename $(EXAMPLE_SRC)).out
+
+multi_tu:
+	@mkdir -p $(BUILD_DIR)/multi_tu
+	$(CC) $(CFLAGS) \
+		$(TESTS_DIR)/multi_tu/player.c \
+		$(TESTS_DIR)/multi_tu/main.c \
+		-o $(BUILD_DIR)/multi_tu/multi_tu.out
+	./$(BUILD_DIR)/multi_tu/multi_tu.out
 
 bench:
 	@mkdir -p $(BUILD_DIR)/tests

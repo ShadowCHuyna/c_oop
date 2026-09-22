@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <string.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifndef OOP_MALLOC
     #define OOP_MALLOC(sz)       malloc(sz)
@@ -46,10 +47,12 @@
 #endif
 
 // ================= VTABLE =================
-// A vtable is a hash table mapping an interface id (unsigned int) to the
-// heap-allocated interface implementation (void*).
+// A vtable is a hash table mapping an interface id to the heap-allocated
+// interface implementation (void*). The id is the address of the interface's
+// sentinel (see OOP_IFACE_SENTINEL below): it's the same in every translation
+// unit because weak/selectany symbols merge at link time.
 
-typedef Ht(unsigned int, void*) __VTableHt;
+typedef Ht(uintptr_t, void*) __VTableHt;
 
 typedef struct __VTable {
     __VTableHt ht;       // interface-id -> interface-impl
@@ -67,11 +70,11 @@ enum OOP_ERRS {
 extern enum OOP_ERRS OOP_errno;
 extern char OOP_strerror[256];
 
-static inline void** __OOP_vtable_find(__VTable* vtable, unsigned int key) {
+static inline void** __OOP_vtable_find(__VTable* vtable, uintptr_t key) {
     return ht_find(&vtable->ht, key);
 }
 
-OOP_PUBDEF void** __OOP_vtable_put(__VTable* vtable, unsigned int key);
+OOP_PUBDEF void** __OOP_vtable_put(__VTable* vtable, uintptr_t key);
 
 // ================= CONSTRUCTIONS =================
 
@@ -82,10 +85,26 @@ typedef struct Object Object;
     extern void __VTableInitializer_##ClassName(__VTable* __vtablesHt); \
     typedef struct ClassName
 
-// @TODO `__INTERFACE_##InterfaceName` крайне плохое решение!
-#define INTERFACE(InterfaceName)                            \
-    enum { __INTERFACE_##InterfaceName = __COUNTER__ + 1 }; \
+// Every interface gets a tiny sentinel variable, the address of which serves
+// as its unique id. Declared weak (GCC/Clang) or selectany (MSVC) in every
+// translation unit, the linker merges them into a single symbol, so
+// &__INTERFACE_##Name is the same value in all TUs no matter in which order
+// headers are included (unlike a per-TU __COUNTER__ based id).
+#if defined(__GNUC__) || defined(__clang__)
+    #define OOP_IFACE_SENTINEL(Name) \
+        __attribute__((weak)) unsigned char __INTERFACE_##Name;
+#elif defined(_MSC_VER)
+    #define OOP_IFACE_SENTINEL(Name) \
+        __declspec(selectany) unsigned char __INTERFACE_##Name = 0;
+#else
+    #error "oop.h requires weak (GCC/Clang) or selectany (MSVC) symbols for interface ids"
+#endif
+
+#define INTERFACE(InterfaceName)      \
+    OOP_IFACE_SENTINEL(InterfaceName) \
     typedef struct InterfaceName
+
+#define OOP_IFACE_ID(InterfaceName) ((uintptr_t)&__INTERFACE_##InterfaceName)
 
 #define CONSTRUCTOR(ClassName) void __Constructor_##ClassName
 
@@ -119,9 +138,9 @@ typedef struct Object Object;
 } while(0)
 
 #define IMPLEMENT(InterfaceName) __extension__({                                     \
-    void** __vtable = __OOP_vtable_find(__vtablesHt, __INTERFACE_##InterfaceName);   \
+    void** __vtable = __OOP_vtable_find(__vtablesHt, OOP_IFACE_ID(InterfaceName));   \
     if (__vtable == NULL) {                                                          \
-        __vtable = __OOP_vtable_put(__vtablesHt, __INTERFACE_##InterfaceName);       \
+        __vtable = __OOP_vtable_put(__vtablesHt, OOP_IFACE_ID(InterfaceName));       \
         if(__vtable == NULL) {                                                       \
             sprintf(OOP_strerror, "%s:%d IMPLEMENT(%s) vtable put err: %s\n",        \
                          __FILE__, __LINE__, #InterfaceName, strerror(errno));       \
@@ -139,7 +158,7 @@ typedef struct Object Object;
 })
 
 #define METHOD(Obj, InterfaceName) __extension__({                                                              \
-    void** __vtable = __OOP_vtable_find(((Object*)(Obj))->vTable, __INTERFACE_##InterfaceName);                 \
+    void** __vtable = __OOP_vtable_find(((Object*)(Obj))->vTable, OOP_IFACE_ID(InterfaceName));                 \
     if (__vtable == NULL) {                                                                                     \
         sprintf(OOP_strerror, "%s:%d FATAL: METHOD(%s) not implemented\n", __FILE__, __LINE__, #InterfaceName); \
         OOP_errno = OOP_METHOD_ERR;                                                                             \
@@ -148,7 +167,7 @@ typedef struct Object Object;
 })
 
 #define SUPER_METHOD(ClassName, InterfaceName) __extension__({                                                                        \
-    void** __vtable = __OOP_vtable_find(&__VTable_##ClassName, __INTERFACE_##InterfaceName);                                          \
+    void** __vtable = __OOP_vtable_find(&__VTable_##ClassName, OOP_IFACE_ID(InterfaceName));                                          \
     if (__vtable == NULL) {                                                                                                           \
         sprintf(OOP_strerror, "%s:%d FATAL: SUPER_METHOD(%s, %s) not implemented\n", __FILE__, __LINE__, #ClassName, #InterfaceName); \
         OOP_errno = OOP_METHOD_ERR;                                                                                                   \
@@ -156,9 +175,9 @@ typedef struct Object Object;
     ((InterfaceName*)*__vtable);                                                                                                      \
 })
 
-#define GET_VTABLE(Obj, InterfaceName) __OOP_vtable_find(((Object*)(Obj))->vTable, __INTERFACE_##InterfaceName)
+#define GET_VTABLE(Obj, InterfaceName) __OOP_vtable_find(((Object*)(Obj))->vTable, OOP_IFACE_ID(InterfaceName))
 
-#define GET_SUPER_VTABLE(ClassName, InterfaceName) __OOP_vtable_find(&__VTable_##ClassName, __INTERFACE_##InterfaceName)
+#define GET_SUPER_VTABLE(ClassName, InterfaceName) __OOP_vtable_find(&__VTable_##ClassName, OOP_IFACE_ID(InterfaceName))
 
 // ================= BASE =================
 
@@ -178,7 +197,7 @@ CONSTRUCTOR(Object)(Object *obj);
 enum OOP_ERRS OOP_errno = OOP_FINE;
 char OOP_strerror[256] = {0};
 
-OOP_PUBDEF void** __OOP_vtable_put(__VTable* vtable, unsigned int key) {
+OOP_PUBDEF void** __OOP_vtable_put(__VTable* vtable, uintptr_t key) {
     void** slot = ht_put(&vtable->ht, key);
     if (slot == NULL) { // ht_put is not expected to fail, but stay safe anyway
         sprintf(OOP_strerror, "%s:%d __OOP_vtable_put err: %s\n",

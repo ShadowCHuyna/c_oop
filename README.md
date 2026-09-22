@@ -82,10 +82,21 @@ All other files that need the OOP macros just `#include "oop.h"` without the def
 | `VTABLE(Class)` | Define the vtable for a class |
 | `SUPER(Class, Parent, self, ...)` | Call parent constructor inside a constructor |
 | `IMPLEMENT(Interface)` | Register an interface implementation in a vtable |
-| `METHOD(obj, Interface)` | Get the vtable for a given interface on an object |
-| `SUPER_METHOD(Class, Interface)` | Get the parent class's implementation of an interface |
+| `METHOD(obj, Interface)` | Get the interface implementation to call a method (fail-fast: aborts if not implemented) |
+| `SUPER_METHOD(Class, Interface)` | Get the parent class's implementation of an interface (fail-fast) |
+| `GET_VTABLE(obj, Interface)` | Non-fatal lookup: the interface struct pointer or `NULL` |
+| `GET_SUPER_VTABLE(Class, Interface)` | Non-fatal lookup on a class vtable: pointer or `NULL` |
 
-All objects inherit from `Object` (which holds `vTable` and `size`). The built-in `IObject` interface provides `Destructor`, `Equals`, and `ToString`.
+## Error handling (fail-fast)
+
+A missing interface implementation or an allocation failure is a programming
+error, not a recoverable runtime condition. `METHOD`, `SUPER_METHOD` and
+`IMPLEMENT` print a diagnostic to stderr and call `abort()`. There is no
+`OOP_errno` / `OOP_strerror` channel to check. When you need to test whether
+an interface is implemented, use `GET_VTABLE` / `GET_SUPER_VTABLE` — they
+return `NULL` instead of aborting.
+
+All objects inherit from `Object` (which holds `vTable` and `size`). The built-in `IObject` interface provides `Destructor`, `Equals`, and `ToString`. `Equals` defaults to object identity — classes that need value equality must override it (a raw `memcmp` would compare uninitialized struct padding).
 
 ## Benchmark
 

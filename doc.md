@@ -4,26 +4,14 @@
 Класс — это обычная C-структура, интерфейс — набор указателей на функции,
 vtable — **обычный массив**, индексируемый идентификатором интерфейса.
 
-Документ объясняет устройство библиотеки и, главное, **приёмы ("трюки")**,
-на которых она построена: зачем они нужны, как работают и какие у них
-подводные камни.
-
 ---
 
 ## 1. Требования и сборка
-
-```bash
-make figure     # example/figure.c: наследование, переопределение, деструктор
-make point      # example/point.c: минимальный пример
-make multi_tu   # cross-TU диспетчеризация: интерфейсы объявлены в разном порядке в разных TU
-make bench      # C vs C++: миллиард вызовов методов
-```
 
 Требования:
 
 - GCC или Clang;
 - GNU-совместимый линкер: GNU ld, gold или lld (создаёт `__start_`/`__stop_`);
-- MSVC **не поддерживается** — при попытке включить заголовок выдаётся `#error`.
 
 Проверено: gcc 14, clang, GNU ld 2.44, `-std=c11 -Wall -Wextra -O2`, а также
 PIE и `-ffunction-sections -fdata-sections -Wl,--gc-sections`.
@@ -33,15 +21,15 @@ PIE и `-ffunction-sections -fdata-sections -Wl,--gc-sections`.
 ## 2. Быстрый старт
 
 ```c
-#define OOP_IMPLEMENTATION      // ровно в одном .c-файле
+#define OOP_IMPLEMENTATION      // в одном .c-файле
 #include "oop.h"
 
-INTERFACE(IMovable) {          // интерфейс = структура из указателей на функции
+INTERFACE(IMovable) {          // интерфейс - структура из указателей на функции
     void (*Move)(Object*, double dx, double dy);
 } IMovable;
 
-CLASS(Point) {                 // класс = обычная структура
-    Object super;              //   первое поле — базовый класс
+CLASS(Point) {                 // класс обычная структура
+    Object super;              //   первое поле - базовый класс
     double x, y;
 } Point;
 
@@ -84,18 +72,6 @@ int main(void) {
 | `GET_VTABLE(obj, Iface)` | Нефатальная проверка: указатель на реализацию или `NULL` |
 | `GET_SUPER_VTABLE(Class, Iface)` | Нефатальная проверка на vtable класса: указатель или `NULL` |
 
-Таблица соответствия старых (внутренних) имён новым — внутренности переименованы
-из зарезервированных `__идентификаторов` в пространство имён `OOP_`/`oop_`:
-
-| Было | Стало |
-|---|---|
-| `__VTable` | `OOP_VTable` |
-| `__VTable_##Class`, `__VTableInitializer_##Class` | `OOP_VTable_##Class`, `OOP_VTableInitializer_##Class` |
-| `__Constructor_##Class` | `OOP_Constructor_##Class` |
-| `__INTERFACE_##Iface` | `oop_iface_##Iface` |
-| `_OOP_H` (guard) | `OOP_H` |
-| `__start_oop_ifaces`, `__stop_oop_ifaces` | **без изменений** — их синтезирует линкер (см. трюк №1) |
-
 Хук-конфигурация (можно переопределить `#define` до `#include`):
 
 ```c
@@ -113,12 +89,6 @@ OOP_PUBDEF                                                 // по умолча�
 
 - `METHOD`, `SUPER_METHOD`, `IMPLEMENT` при ошибке печатают диагностику в
   `stderr` вида `файл:строка: сообщение` и вызывают `abort()`.
-- Никакого канала ошибок `OOP_errno`/`OOP_strerror` и `enum OOP_ERRS` больше
-  нет — проверять нечего, после ошибки программа уже умерла.
-- Канал `errno` libc не используется (нельзя полагаться на него после
-  `malloc`/`calloc`), как и `sprintf` в фиксированный буфер без длины
-  (возможное переполнение). Весь вывод идёт через `vfprintf` напрямую в
-  `stderr`.
 - Если нужна **нефатальная** проверка "реализован ли интерфейс" — используйте
   `GET_VTABLE(obj, Iface)`, он возвращает `NULL`, а не убивает процесс:
 
@@ -135,14 +105,7 @@ if (GET_VTABLE(obj, IFigure))            // проверили
 
 ### Трюк №1. Идентификатор интерфейса без хешей: секция линкера + слабый "маячок"
 
-**Проблема.** Классические C-способы идентифицировать интерфейс:
-
-- `enum`/`#define` — требуют ручной синхронизации номеров во всех файлах;
-- `__COUNTER__` — даёт разные номера в разных TU (зависит от порядка includes);
-- хеш-таблица соответствий "интерфейс → реализация" — дорогая (24 нс/вызов в
-  ранней версии на `ht.h`) и требует глобального реестра.
-
-**Решение.** Идентификатором интерфейса становится **байтовое смещение его
+Идентификатором интерфейса **байтовое смещение его
 "маячка" внутри одной секции, собранной линкером из всех TU программы**.
 
 Механика по шагам:
@@ -151,7 +114,7 @@ if (GET_VTABLE(obj, IFigure))            // проверили
    секции `oop_ifaces`:
 
    ```c
-   __attribute__((weak, section("oop_ifaces"))) unsigned char oop_iface_Name = 0;
+   __attribute__((weak, section("oop_ifaces"))) unsigned char oop_iface_##Name = 0;
    ```
 
    Байт, ноль, слабый символ. Это "маячок" интерфейса.
@@ -181,7 +144,7 @@ if (GET_VTABLE(obj, IFigure))            // проверили
 
 #### Почему `&a - &b` вообще работает до линковки
 
-`oop_iface_Name` и `__start_oop_ifaces` — символы, адреса которых известны
+`oop_iface_##Name` и `__start_oop_ifaces` — символы, адреса которых известны
 только после линковки. Компилятор не сворачивает это вычитание сам: он
 эмитирует разность двух адресных relocation-выражений одной секции, а линкер
 сводит её в константу. Поэтому трюк требует GNU-совместимого линкера и не
@@ -250,7 +213,6 @@ typedef struct OOP_VTable {
   ```
 
   Плюс один косвенный вызов. **Никакого хеширования, никаких поисков.**
-  Бенчмарк: `make bench` → C ~2.2 нс/вызов против ~1.9 нс у C++ virtual.
 
 - Слоты выделяются **лениво**: массив — при первом `IMPLEMENT`/`OOP_vtable_put`,
   структура-реализация интерфейса — один раз при первом `IMPLEMENT`. Повторный
@@ -265,95 +227,6 @@ typedef struct OOP_VTable {
 - `isInit` — признак того, что инициализатор класса отработал; нужен для
   ленивой инициализации цепочки (трюк №6). **Не синхронизирован**: конструируйте
   объекты до запуска потоков или синхронизируйте сами.
-
----
-
-### Трюк №3. Statement expressions `({ ... })` в макросах
-
-`METHOD`, `IMPLEMENT`, `SUPER_METHOD` построены на GNU-расширении
-"выражение-оператор":
-
-```c
-#define METHOD(Obj, Iface) __extension__({          \
-    void* impl = OOP_vtable_get(...);               \
-    if (impl == NULL) OOP_FATAL(...);               \
-    (Iface*)impl;                                   \
-})
-```
-
-- Внутри скобок можно объявлять локальные переменные и писать операторы;
-- значение "выражения" — последний `;`-выражение в блоке;
-- `__extension__` подавляет предупреждение `-Wpedantic` о нестандартном
-  расширении (сам код всё равно gnu-специфичен — у нас и так gcc/clang).
-
-Именно поэтому `METHOD(&p, IMovable)->Move(...)` работает как одно выражение, а
-`IMPLEMENT(I)` в теле vtable даёт указатель, который можно писать:
-`*IMPLEMENT(I) = (I){ ... }` или `IMPLEMENT(I)->Fn = f;`.
-
----
-
-### Трюк №4. `##__VA_ARGS__` — необязательные аргументы
-
-Конструкторы принимают произвольные аргументы, в том числе ноль:
-
-```c
-#define CONSTRUCT(Class, self, ...) do {                        \
-    Object *oop_super = (Object*)(self);                        \
-    oop_super->vTable = &OOP_VTable_##Class;                    \
-    oop_super->size = sizeof(Class);                            \
-    OOP_Constructor_##Class((self), ##__VA_ARGS__);             \
-    OOP_VTable_##Class.isInit = true;                           \
-} while(0)
-```
-
-`do { } while(0)` — классический приём: макрос ведёт себя как оператор, не
-требует точки с запятой в другом TU-контексте и не конфликтует с `if/else`.
-`##__VA_ARGS__` (GNU) убирает "висячую" запятую, когда аргументов нет —
-`OOP_Constructor_##Class((self), )` превращается в `OOP_Constructor_##Class((self))`.
-
-Тот же приём в `SUPER`, `OOP_FATAL`.
-
----
-
-### Трюк №5. `CLASS`/`INTERFACE`/`VTABLE` — макросы, "заглядывающие" за финальную скобку
-
-`CLASS(Point) { ... } Point;` разворачивается в:
-
-```c
-extern OOP_VTable OOP_VTable_Point;                          // 1
-extern void OOP_VTableInitializer_Point(OOP_VTable* oop_vt); // 2
-typedef struct Point { Object super; double x, y; } Point;   // 3
-```
-
-То есть макрос открывает `typedef struct`, а закрывающую `} Point;` пишет сам
-пользователь. Так одним синтаксисом объявляется и сам класс, и его
-vtable, и инициализатор — с тем же именем.
-
-`VTABLE(Point) { ... }` разворачивается в **определение**:
-
-```c
-OOP_VTable OOP_VTable_Point = {0};
-void OOP_VTableInitializer_Point(OOP_VTable* oop_vt) { ...тело... }
-```
-
-Поэтому vtable класса должен определяться ровно один раз в `.c` (как функция).
-Внутри тела доступен параметр `oop_vt` — на его имени завязан `IMPLEMENT`
-(он пишет в `oop_vt->slots[id]`). Это скрытый контракт между `CLASS`/
-`VTABLE`/`IMPLEMENT`: имя параметра инициализатора входит в расширяемые
-макросы. Менять имя нельзя.
-
-`ObjectFields` — макрос-заполнитель полей базового класса:
-
-```c
-#define ObjectFields OOP_VTable *vTable; size_t size;
-CLASS(Object) { ObjectFields } Object;
-```
-
-Так из макроса нельзя написать объявления полей напрямую (внутри `typedef
-struct` у макроса нет контекста), а через макрос-подстановку — можно.
-
-`INTERFACE(I)` аналогично "двое-в-одном": объявление маячка в секции +
-`typedef struct`.
 
 ---
 
@@ -383,12 +256,12 @@ CONSTRUCT(Point, &p, 0, 0)
 За это отвечает двух-веточный `SETUP_VTABLE`:
 
 ```c
-#define SETUP_VTABLE(Class, self) do {                          \
-    if (!OOP_VTable_##Class.isInit) {                           \
-        OOP_VTableInitializer_##Class(&OOP_VTable_##Class);     \
-        OOP_VTable_##Class.isInit = true;                       \
-    }                                                           \
-    if (!((Object*)(self))->vTable->isInit)                     \
+#define SETUP_VTABLE(Class, self) do {                            \
+    if (!OOP_VTable_##Class.isInit) {                             \
+        OOP_VTableInitializer_##Class(&OOP_VTable_##Class);       \
+        OOP_VTable_##Class.isInit = true;                         \
+    }                                                             \
+    if (!((Object*)(self))->vTable->isInit)                       \
         OOP_VTableInitializer_##Class(((Object*)(self))->vTable); \
 } while(0)
 ```
@@ -409,33 +282,6 @@ CONSTRUCT(Point, &p, 0, 0)
   увидеть `isInit == false`);
 - `CONSTRUCT` ставит `size = sizeof(Class)` — размер включает паддинг; для
   `ToString` это ок, для сравнения объектов см. `Equals` ниже.
-
----
-
-### Трюк №7. Fail-fast диагностика: `noreturn` + `format(printf)`
-
-```c
-static inline void OOP_fatal(const char* fmt, ...)
-    __attribute__((noreturn, format(printf, 1, 2)))
-{
-    va_list ap; va_start(ap, fmt);
-    vfprintf(stderr, fmt, ap); va_end(ap);
-    fputc('\n', stderr);
-    abort();
-}
-
-#define OOP_FATAL(fmt, ...) \
-    OOP_fatal("%s:%d: " fmt, __FILE__, __LINE__, ##__VA_ARGS__)
-```
-
-- `format(printf, 1, 2)` — компилятор проверяет формат-строку и аргументы прямо
-  в местах вызова `OOP_FATAL` (ловим ошибки формата на этапе сборки);
-- `noreturn` — компилятор знает, что после вызова функции поток не
-  продолжается: в `METHOD` после `if (impl == NULL) OOP_FATAL(...)` доступ к
-  `impl` гарантированно не выполнится, и не возникает "null-dereference" ни в
-  реальности, ни в анализе компилятора;
-- строка `файл:строка:` добавляется макросом автоматически, `abort()` даёт
-  дамп/ненулевой код возврата (стандартный сигнал SIGABRT, exit 134).
 
 ---
 
@@ -473,9 +319,7 @@ static inline void OOP_fatal(const char* fmt, ...)
    старта потоков.
 3. **MSVC** — не поддерживается, `#error`.
 4. **`Equals` по умолчанию — идентичность** (тот же адрес). Не сравнивает
-   содержимое: сравнение байтов (`memcmp`) было бы неверным из-за
-   неинициализированного паддинга структуры. Нужна value-семантика —
-   переопределите `Equals` в своём классе.
+   содержимое.
 5. **`nslots` = размер секции всей программы** — память на класс ≈
    `8 байт × (сумма интерфейсов по всем TU)` даже если класс реализует один
    интерфейс. Плюс одна heap-структура на каждый реализованный интерфейс.
@@ -497,21 +341,4 @@ static inline void OOP_fatal(const char* fmt, ...)
 | C++ (virtual, тот же паттерн) | ~1.9 |
 
 Вызов метода по стоимости близок к C++ virtual: чтение массива по константному
-смещению + косвенный вызов. Хеш-версия на `ht.h` в ранней итерации была ~24
-нс/вызов — замена на секцию-линейный массив дала порядок величины.
-
-## 8. Структура репозитория
-
-```
-oop.h                 — вся библиотека (h-only)
-README.md             — краткое введение
-doc.md                — этот документ
-example/figure.c      — наследование, override, SUPER_METHOD
-example/point.c       — минимальный пример
-tests/c_test.c        — микро-бенчмарк C
-tests/cpp_test.cpp    — микро-бенчмарк C++
-tests/multi_tu/       — регресс-тест идентичности id между TU
-  iface_ab.h / iface_ba.h — одни интерфейсы в разном порядке
-  player.c (OOP_IMPLEMENTATION) + main.c (потребитель)
-makefile              — цели figure / point / multi_tu / bench
-```
+смещению + косвенный вызов.

@@ -17,21 +17,6 @@
     #define OOP_PUBDEF extern
 #endif
 
-// ================= ERRORS =================
-// Error handling is fail-fast on purpose. A missing interface implementation
-// or an allocation failure is a programming error, not a recoverable runtime
-// condition, so METHOD / SUPER_METHOD / IMPLEMENT print a diagnostic to
-// stderr and abort() the process. There is no error channel to check (no
-// OOP_errno / OOP_strerror). If you need a non-fatal lookup, use
-// GET_VTABLE / GET_SUPER_VTABLE — they return NULL instead of aborting.
-
-#if defined(__GNUC__) || defined(__clang__)
-    static inline void OOP_fatal(const char* fmt, ...)
-        __attribute__((noreturn, format(printf, 1, 2)));
-#else
-    static inline void OOP_fatal(const char* fmt, ...);
-#endif
-
 static inline void OOP_fatal(const char* fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -67,20 +52,16 @@ typedef struct OOP_VTable {
     bool   isInit;   // has OOP_VTableInitializer_##ClassName() been called?
 } OOP_VTable;
 
-// Non-fatal lookup: returns a pointer to the vtable slot, or NULL when the
-// interface id is absent / the implementation has not been registered yet.
 static inline void** OOP_vtable_find(OOP_VTable* vtable, uintptr_t key) {
     if (vtable->slots == NULL || key >= vtable->nslots) return NULL;
     return vtable->slots[key] ? &vtable->slots[key] : NULL;
 }
 
-// Non-fatal lookup of the implementation itself (void*), or NULL.
 static inline void* OOP_vtable_get(OOP_VTable* vtable, uintptr_t key) {
     void** slot = OOP_vtable_find(vtable, key);
     return slot ? *slot : NULL;
 }
 
-// Allocation path for IMPLEMENT; aborts on failure (fail-fast).
 OOP_PUBDEF void** OOP_vtable_put(OOP_VTable* vtable, uintptr_t key);
 
 // ================= CONSTRUCTIONS =================
@@ -92,11 +73,6 @@ typedef struct Object Object;
     extern void OOP_VTableInitializer_##ClassName(OOP_VTable* oop_vt); \
     typedef struct ClassName
 
-// Every interface gets a tiny weak sentinel byte placed into the `oop_ifaces`
-// section. The linker gathers the bytes of every TU into one section and binds
-// every weak symbol to a single copy, so the sentinel's offset within that
-// section (see OOP_IFACE_ID) is the same in every TU — no matter in which
-// order the headers were included (unlike a per-TU __COUNTER__ based id).
 #if defined(__GNUC__) || defined(__clang__)
     #define OOP_IFACE_SENTINEL(Name) \
         __attribute__((weak, section("oop_ifaces"))) unsigned char oop_iface_##Name = 0;
@@ -129,61 +105,48 @@ typedef struct Object Object;
     OOP_VTable_##ClassName.isInit = true;               \
 } while(0)
 
-// SETUP_VTABLE runs ClassName's initializer on two vtables:
-//   1. the class's own global vtable OOP_VTable_##ClassName;
-//   2. the object's vtable (self->vTable). For a derived object that is the
-//      most-derived vtable, which is how a base class registers its own
-//      interfaces (e.g. IObject) on the derived vtable. This second step is a
-//      no-op when self->vTable is already initialized.
-// NB: lazy init is not synchronized; construct objects before sharing them
-// between threads.
-#define SETUP_VTABLE(ClassName, self) do {                          \
-    if (!OOP_VTable_##ClassName.isInit) {                           \
-        OOP_VTableInitializer_##ClassName(&OOP_VTable_##ClassName); \
-        OOP_VTable_##ClassName.isInit = true;                       \
-    }                                                               \
-    if (!((Object*)(self))->vTable->isInit)                         \
+#define SETUP_VTABLE(ClassName, self) do {                            \
+    if (!OOP_VTable_##ClassName.isInit) {                             \
+        OOP_VTableInitializer_##ClassName(&OOP_VTable_##ClassName);   \
+        OOP_VTable_##ClassName.isInit = true;                         \
+    }                                                                 \
+    if (!((Object*)(self))->vTable->isInit)                           \
         OOP_VTableInitializer_##ClassName(((Object*)(self))->vTable); \
 } while(0)
 
-#define SUPER(ClassName, ParentClassName, self, ...) do {                     \
+#define SUPER(ClassName, ParentClassName, self, ...) do {                       \
     OOP_Constructor_##ParentClassName((ParentClassName*)(self), ##__VA_ARGS__); \
-    if (!((Object*)(self))->vTable->isInit)                                   \
-        SETUP_VTABLE(ClassName, self);                                        \
+    if (!((Object*)(self))->vTable->isInit)                                     \
+        SETUP_VTABLE(ClassName, self);                                          \
 } while(0)
 
-// IMPLEMENT yields a writable pointer to the per-class interface struct in the
-// vtable, allocating it once on first use. Aborts on allocation failure.
-#define IMPLEMENT(InterfaceName) __extension__({                          \
+#define IMPLEMENT(InterfaceName) __extension__({                            \
     void** oop_slot = OOP_vtable_find(oop_vt, OOP_IFACE_ID(InterfaceName)); \
-    if (oop_slot == NULL) {                                               \
-        oop_slot = OOP_vtable_put(oop_vt, OOP_IFACE_ID(InterfaceName));   \
-        *oop_slot = OOP_MALLOC(sizeof(InterfaceName));                    \
-        if (*oop_slot == NULL)                                            \
-            OOP_FATAL("IMPLEMENT(%s): out of memory", #InterfaceName);    \
-    }                                                                     \
-    (InterfaceName*)*oop_slot;                                            \
+    if (oop_slot == NULL) {                                                 \
+        oop_slot = OOP_vtable_put(oop_vt, OOP_IFACE_ID(InterfaceName));     \
+        *oop_slot = OOP_MALLOC(sizeof(InterfaceName));                      \
+        if (*oop_slot == NULL)                                              \
+            OOP_FATAL("IMPLEMENT(%s): out of memory", #InterfaceName);      \
+    }                                                                       \
+    (InterfaceName*)*oop_slot;                                              \
 })
 
-// METHOD dispatches: aborts (fail-fast) if the interface is not implemented.
-#define METHOD(Obj, InterfaceName) __extension__({                                   \
+#define METHOD(Obj, InterfaceName) __extension__({                                          \
     void* oop_impl = OOP_vtable_get(((Object*)(Obj))->vTable, OOP_IFACE_ID(InterfaceName)); \
-    if (oop_impl == NULL)                                                             \
-        OOP_FATAL("METHOD(%s): interface not implemented", #InterfaceName);           \
-    (InterfaceName*)oop_impl;                                                         \
+    if (oop_impl == NULL)                                                                   \
+        OOP_FATAL("METHOD(%s): interface not implemented", #InterfaceName);                 \
+    (InterfaceName*)oop_impl;                                                               \
 })
 
-#define SUPER_METHOD(ClassName, InterfaceName) __extension__({              \
-    void* oop_impl = OOP_vtable_get(&OOP_VTable_##ClassName,                \
-                                    OOP_IFACE_ID(InterfaceName));           \
-    if (oop_impl == NULL)                                                   \
-        OOP_FATAL("SUPER_METHOD(%s, %s): interface not implemented",        \
-                  #ClassName, #InterfaceName);                              \
-    (InterfaceName*)oop_impl;                                               \
+#define SUPER_METHOD(ClassName, InterfaceName) __extension__({       \
+    void* oop_impl = OOP_vtable_get(&OOP_VTable_##ClassName,         \
+                                    OOP_IFACE_ID(InterfaceName));    \
+    if (oop_impl == NULL)                                            \
+        OOP_FATAL("SUPER_METHOD(%s, %s): interface not implemented", \
+                  #ClassName, #InterfaceName);                       \
+    (InterfaceName*)oop_impl;                                        \
 })
 
-// Non-fatal variants: return the interface struct pointer or NULL (no abort).
-// Use them to check the presence of an implementation before dispatching.
 #define GET_VTABLE(Obj, InterfaceName) \
     ((InterfaceName*)OOP_vtable_get(((Object*)(Obj))->vTable, OOP_IFACE_ID(InterfaceName)))
 
@@ -192,8 +155,10 @@ typedef struct Object Object;
 
 // ================= BASE =================
 
-#define ObjectFields OOP_VTable *vTable; size_t size;
-CLASS(Object) { ObjectFields } Object;
+CLASS(Object) { 
+    OOP_VTable *vTable; 
+    size_t size;
+} Object;
 
 INTERFACE(IObject) {
     void (*Destructor)(Object*);
@@ -219,9 +184,6 @@ OOP_PUBDEF void** OOP_vtable_put(OOP_VTable* vtable, uintptr_t key) {
     return &vtable->slots[key];
 }
 
-// Default equality is identity: two distinct instances are not equal.
-// A raw memcmp over the object would be wrong — structs carry uninitialized
-// padding bytes — so classes that need value equality must override Equals.
 static int ObjectEquals(Object* self, Object* obj) {
     return self == obj ? 0 : -1;
 }

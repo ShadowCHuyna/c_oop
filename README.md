@@ -4,19 +4,17 @@
 
 A single header C library for object-oriented programming. Every interface
 gets a stable numeric id, and a class vtable maps interface id -> interface
-implementation. Two id schemes are available (pick one per program, see
-"Interface ids"):
+implementation.
 
-- **Hash mode** (default): id = FNV-1a 64 hash of the interface name, computed
-  at compile time. Dispatch is one hash-table probe (bucket = id & mask,
-  load <= 25%) + one indirect call (~3.0–3.5 ns/call on gcc/clang -O2). Ids
-  are stable across translation units and across executable/.so boundaries.
-- **Offset mode**: id = offset of a weak sentinel inside the linker-built
-  `oop_ifaces` section → flat O(1) array (~2.3 ns/call), but ids are a
-  property of one link unit and not a stable .so ABI.
+The id of an interface is the FNV-1a 64 hash of its name, folded at compile
+time, so dispatch embeds the id as an immediate and never hashes at run time.
+The same name yields the same id in every translation unit and across
+executable / shared-object boundaries — with no linker machinery involved, a
+class can live in a `.so` while the program dispatches `METHOD` / `GET_VTABLE`
+through it. Dispatch is one open-addressed table probe (bucket = id & mask,
+load <= 25%) + one indirect call (~3.0–3.5 ns/call on gcc/clang -O2).
 
-Requires GCC/Clang (a GNU-compatible linker is only needed for offset mode);
-MSVC is not supported.
+Requires GCC/Clang; MSVC is not supported.
 
 ## Quick Start
 
@@ -65,25 +63,20 @@ int main() {
 
 ## Interface ids
 
-Every interface has a numeric id used to address its slot in a class vtable.
-Define `OOP_IFACE_ID_MODE` (0 or 1) *before* including `oop.h` — it must be
-identical in every unit that shares objects (see "Class libraries").
+Every interface has a numeric id used to address its slot in a class vtable:
+the FNV-1a 64 hash of the interface name, evaluated at compile time by an
+unrolled constant chain (`OOP_HASH_0..OOP_HASH_64`, one step expands the
+previous accumulator exactly once, so the whole chain is a constant expression
+of linear size that gcc/clang fold into an immediate). Dispatch therefore
+embeds the id as an immediate and never hashes at run time; the same name
+yields the same id in every translation unit and link unit — no linker
+cooperation needed. Keep interface names at most 64 chars (longer names
+collide by prefix).
 
-| Mode | Id | Vtable | Dispatch cost | .so boundary |
-|---|---|---|---|---|
-| `OOP_IFACE_ID_MODE_HASH` (1, default) | FNV-1a 64 of the name, compile-time | open-addressed table, load <= 25% | one probe + verification, ~3.0–3.5 ns | stable by construction |
-| `OOP_IFACE_ID_MODE_OFFSET` (0) | weak sentinel offset in linker `oop_ifaces` section | flat array | O(1), ~2.3 ns | NOT stable — hazard, see below |
-
-Hash mode evaluates the hash with a compile-time unrolled FNV-1a 64 constant
-chain, so dispatch embeds the id as an immediate and never hashes at run time;
-the same name yields the same id in every translation unit and link unit.
-Keep interface names at most 64 chars (longer names collide by prefix).
-
-Offset mode requires a GNU-compatible linker (GNU ld/gold/lld) and whole-
-program section dedup; its ids are *per-link-unit*: an executable and a `.so`
-can compute different ids for the same interface. Misuse across a boundary
-shows up either as a loud out-of-range abort or — with unlucky layouts — as a
-silent dispatch of the wrong interface (undefined behavior).
+An interface name is hashed as if zero-padded to 65 bytes, so a plain function
+call would not help: gcc refuses to fold a string walk into a constant inside a
+loop with an indirect call, and would rehash on every dispatch. The macro
+chain sidesteps this.
 
 ## Class libraries (shared objects)
 
@@ -95,9 +88,8 @@ classes, `shape.c` compiles `libshape.so` (with `OOP_IMPLEMENTATION`), and
 cross-boundary. A `.so`-only interface queried from the executable correctly
 resolves to `NULL`.
 
-Hash mode is the right choice for class libraries — ids are name-derived, so
-both sides agree with no linker cooperation. Whatever mode you choose, define
-it identically on both sides of the boundary.
+Ids are name-derived, so both sides agree with no linker cooperation — this is
+what makes a `.so`/exe split work out of the box.
 
 ## Run
 
@@ -156,24 +148,21 @@ All objects inherit from `Object` (which holds `vTable` and `size`). The built-i
 (oop.h) and C++ (virtual methods) and prints nanoseconds-per-call:
 
 ```
-hash mode (default):  C ~3.4 ns (gcc) / ~3.0 ns (clang)     C++ ~1.9 ns
-offset mode:          C ~2.3 ns (gcc)                       C++ ~1.9 ns
+C ~3.4 ns (gcc) / ~3.0 ns (clang)     C++ ~1.9 ns
 ```
 
 ## Interface count vs dispatch speed
 
 `make iface_scale` generates programs with K interfaces (K = 1, 10, 100, 1000,
 adjustable via `K_LIST="1 100 2000"`), where a class implements all K of them,
-and measures `METHOD` dispatch time. In hash mode the vtable is an
-open-addressed table kept at load <= 25% (bucket = id & mask), so a lookup is
-one probe plus one id verification regardless of K; in offset mode it is a
-flat array. Sources: `tests/iface_scale/gen.sh` (program generator),
-`tests/iface_scale/run.sh` (runner). Compiler:
-`make CC=clang iface_scale`; id mode: `IFACE_MODE=0 make iface_scale`
-(or `IFACE_MODE=1`, the default).
+and measures `METHOD` dispatch time. The vtable is an open-addressed table kept
+at load <= 25% (bucket = id & mask), so a lookup is one probe plus one id
+verification regardless of K. Sources: `tests/iface_scale/gen.sh` (program
+generator), `tests/iface_scale/run.sh` (runner). Compiler:
+`make CC=clang iface_scale`.
 
-Result: dispatch is flat across K in both modes — the LUT/array shape keeps
-the whole-program interface count out of the hot path.
+Result: dispatch is flat across K — the vtable shape keeps the whole-program
+interface count out of the hot path.
 
 | K interfaces | vtable slots (incl. IObject) | gcc ns/call | clang ns/call |
 |---|---|---|---|

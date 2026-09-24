@@ -18,32 +18,6 @@
     #define OOP_PUBDEF extern
 #endif
 
-// ================= INTERFACE ID MODE =================
-// An interface gets a numeric id that addresses its slot in a class vtable.
-// Two schemes are available; pick one per program (default: HASH):
-//
-//   OOP_IFACE_ID_MODE_HASH (1, default)
-//       id = FNV-1a 64-bit hash of the interface name, computed at compile
-//       time. Deterministic in every translation unit AND across executable /
-//       shared-object boundaries: no linker machinery is involved, so a class
-//       can live in a .so while the main program dispatches METHOD /
-//       GET_VTABLE through it. This is the mode for class libraries.
-//
-//   OOP_IFACE_ID_MODE_OFFSET (0)
-//       id = byte offset of a weak sentinel inside the single linker-built
-//       `oop_ifaces` section. Gives a flat O(1) array and whole-program
-//       dedup, but the offset is a property of ONE link unit — it is NOT a
-//       stable cross-.so ABI (two units can compute different ids for the
-//       same interface, or two interfaces can land on the same id).
-//
-// Select before including this header:
-//   #define OOP_IFACE_ID_MODE 0        (offset)   — or 1 (hash, default)
-#define OOP_IFACE_ID_MODE_OFFSET 0
-#define OOP_IFACE_ID_MODE_HASH   1
-#ifndef OOP_IFACE_ID_MODE
-    #define OOP_IFACE_ID_MODE OOP_IFACE_ID_MODE_HASH
-#endif
-
 // ================= ERRORS =================
 // Error handling is fail-fast on purpose. A missing interface implementation
 // or an allocation failure is a programming error, not a recoverable runtime
@@ -74,32 +48,25 @@ static inline void OOP_fatal(const char* fmt, ...) {
 // ================= VTABLE =================
 // A class vtable maps an interface id to the heap-allocated interface
 // implementation. Dispatch is one lookup + one indirect call
-// (hash mode ~3.4 ns/call on gcc -O2, ~3.0 on clang; offset mode ~2.2).
-// The lookup differs per id mode:
+// (~3.0-3.5 ns/call on gcc/clang -O2).
 //
-//   HASH:   vtable = open-addressed hash table; the bucket is key & mask and
-//           a dispatch probes one bucket plus one id verification. Cost does
-//           not depend on the number of interfaces in the program — only on
-//           the interfaces the CLASS implements (0-25% load, one probe).
-//   OFFSET: vtable = plain array indexed by the offset; allocation of the
-//           array is driven by the size of the linked `oop_ifaces` section.
+// The id of an interface is the FNV-1a 64 hash of its name, folded at compile
+// time (see below), so the same name yields the same id in every translation
+// unit and across executable / shared-object boundaries — a class can live in
+// a .so while the main program dispatches METHOD / GET_VTABLE through it.
+//
+// The vtable itself is an open-addressed hash table: the bucket is key & mask
+// and a dispatch probes one bucket plus one id verification. Cost does not
+// depend on the number of interfaces in the program — only on the interfaces
+// the CLASS implements (0-25% load, one probe).
 //
 // NB: lazy init is not synchronized; construct objects before sharing them
 // between threads.
 
-#if OOP_IFACE_ID_MODE == OOP_IFACE_ID_MODE_HASH
-
-// ---- Hash mode ----
-// The vtable is an open-addressed hash table keyed by the full interface
-// hash: bucket = key & mask (mask = capacity-1, capacity is a power of two
-// kept at >= 4 * nslots, i.e. load factor <= 25%). A dispatch is one bucket
-// probe plus one id verification; table growth/rehash happens only at
-// class-init time, never in the hot path.
-
 // Compile-time FNV-1a 64 over the interface name, unrolled 65 steps. Each
 // step expands the previous accumulator exactly once, so the whole chain is a
 // constant expression of LINEAR size that gcc/clang fold into an immediate at
-// the call site: DISPATCH does no hashing at all, and the id is identical in
+// the call site: dispatch does no hashing at all, and the id is identical in
 // every TU and across .so/exe. Bytes past the NUL are zero and are folded in
 // (the string is hashed as if zero-padded to 65 bytes); names longer than 64
 // chars collide by prefix — keep interface names at most 64 chars.
@@ -173,8 +140,6 @@ static inline void OOP_fatal(const char* fmt, ...) {
 
 #define OOP_IFACE_ID(InterfaceName) ((uintptr_t)OOP_HASH_64(#InterfaceName))
 
-#define OOP_IFACE_SENTINEL(InterfaceName) /* hash mode: no linker sentinel */
-
 typedef struct OOP_IFaceSlot {
     uintptr_t id;    // hash of the interface name
     void*     impl;  // heap-allocated interface struct (NULL = empty bucket)
@@ -209,47 +174,6 @@ static inline void* OOP_vtable_get(OOP_VTable* vt, uintptr_t key) {
 // Allocation path for IMPLEMENT; aborts on failure (fail-fast).
 OOP_PUBDEF void** OOP_vtable_put(OOP_VTable* vt, uintptr_t key);
 
-#else // OOP_IFACE_ID_MODE == OOP_IFACE_ID_MODE_OFFSET
-
-// ---- Offset mode ----
-// Requires a GNU-compatible linker (GNU ld/gold/lld, i.e. gcc/clang) that
-// defines the __start_/__stop_ symbols around orphan sections. Those two
-// symbols keep the __ prefix on purpose: the linker synthesizes them with
-// exactly these names (part of the GNU ld ABI).
-
-extern unsigned char __start_oop_ifaces[];  // linker-provided
-extern unsigned char __stop_oop_ifaces[];   // linker-provided
-
-#define OOP_IFACE_SENTINEL(Name) \
-    __attribute__((weak, section("oop_ifaces"))) unsigned char oop_iface_##Name = 0;
-
-#define OOP_IFACE_ID(InterfaceName) \
-    ((uintptr_t)(&oop_iface_##InterfaceName - __start_oop_ifaces))
-
-typedef struct OOP_VTable {
-    void** slots;    // interface-id -> interface-impl
-    size_t nslots;   // capacity == size of the merged `oop_ifaces` section
-    bool   isInit;   // has OOP_VTableInitializer_##ClassName() been called?
-} OOP_VTable;
-
-// Non-fatal lookup: returns a pointer to the vtable slot, or NULL when the
-// interface id is absent / the implementation has not been registered yet.
-static inline void** OOP_vtable_find(OOP_VTable* vtable, uintptr_t key) {
-    if (vtable->slots == NULL || key >= vtable->nslots) return NULL;
-    return vtable->slots[key] ? &vtable->slots[key] : NULL;
-}
-
-// Non-fatal lookup of the implementation itself (void*), or NULL.
-static inline void* OOP_vtable_get(OOP_VTable* vtable, uintptr_t key) {
-    void** slot = OOP_vtable_find(vtable, key);
-    return slot ? *slot : NULL;
-}
-
-// Allocation path for IMPLEMENT; aborts on failure (fail-fast).
-OOP_PUBDEF void** OOP_vtable_put(OOP_VTable* vtable, uintptr_t key);
-
-#endif
-
 // ================= CONSTRUCTIONS =================
 
 typedef struct Object Object;
@@ -259,9 +183,7 @@ typedef struct Object Object;
     extern void OOP_VTableInitializer_##ClassName(OOP_VTable* oop_vt); \
     typedef struct ClassName
 
-#define INTERFACE(InterfaceName)      \
-    OOP_IFACE_SENTINEL(InterfaceName) \
-    typedef struct InterfaceName
+#define INTERFACE(InterfaceName) typedef struct InterfaceName
 
 #define CONSTRUCTOR(ClassName) void OOP_Constructor_##ClassName
 
@@ -355,8 +277,6 @@ CONSTRUCTOR(Object)(Object *obj);
 
 #ifdef OOP_IMPLEMENTATION
 
-#if OOP_IFACE_ID_MODE == OOP_IFACE_ID_MODE_HASH
-
 OOP_PUBDEF void** OOP_vtable_put(OOP_VTable* vt, uintptr_t key) {
     if (vt->slots == NULL) { // first registration: cap 8, load <= 25%
         vt->mask = 7;
@@ -392,24 +312,6 @@ OOP_PUBDEF void** OOP_vtable_put(OOP_VTable* vt, uintptr_t key) {
     }
     return &bucket->impl;
 }
-
-#else // OOP_IFACE_ID_MODE == OOP_IFACE_ID_MODE_OFFSET
-
-OOP_PUBDEF void** OOP_vtable_put(OOP_VTable* vtable, uintptr_t key) {
-    if (vtable->slots == NULL) {
-        vtable->nslots = (size_t)(__stop_oop_ifaces - __start_oop_ifaces);
-        if (vtable->nslots == 0) vtable->nslots = 1; // defensive
-        vtable->slots = OOP_CALLOC(vtable->nslots, sizeof(void*));
-        if (vtable->slots == NULL)
-            OOP_FATAL("OOP_vtable_put: out of memory (%zu slots)", vtable->nslots);
-    }
-    if (key >= vtable->nslots) // cannot happen: key is an offset inside the section
-        OOP_FATAL("OOP_vtable_put: interface id %llu out of range (%zu slots)",
-                  (unsigned long long)key, vtable->nslots);
-    return &vtable->slots[key];
-}
-
-#endif
 
 // Default equality is identity: two distinct instances are not equal.
 // A raw memcmp over the object would be wrong — structs carry uninitialized

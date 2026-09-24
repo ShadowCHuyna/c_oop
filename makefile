@@ -78,17 +78,15 @@ bench:
 # generates programs with K interfaces (K=1,10,100,1000), measures METHOD
 # dispatch ns/call for each. Development iteration:
 #   K_LIST="1 100 2000" make iface_scale
-# Id mode:  IFACE_MODE=0 (offset) or 1 (hash, default). Example for the
-# classic flat-array mode:  IFACE_MODE=0 make iface_scale
 iface_scale:
 	@mkdir -p $(BUILD_DIR)/iface_scale
-	bash $(TESTS_DIR)/iface_scale/run.sh $(BUILD_DIR)/iface_scale $(INC_DIR) $(CC) "$(if $(IFACE_MODE),-DOOP_IFACE_ID_MODE=$(IFACE_MODE),)"
+	bash $(TESTS_DIR)/iface_scale/run.sh $(BUILD_DIR)/iface_scale $(INC_DIR) $(CC)
 
 # Cross-boundary class library: classes/constructors/vtables are compiled
 # into libshape.so, the executable links against it and dispatches METHOD /
-# GET_VTABLE across the .so/exe boundary. Requires hash interface ids
-# (default; they are stable across link units). A mode mismatch between the
-# two units silently breaks dispatch — keep both sides on the same mode.
+# GET_VTABLE across the .so/exe boundary. Interface ids are compile-time
+# name hashes (stable across link units), so dispatch works across the
+# boundary by construction.
 shared_lib:
 	@mkdir -p $(BUILD_DIR)/shared_lib
 	$(CC) $(CFLAGS) -fPIC -shared \

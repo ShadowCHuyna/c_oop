@@ -3,6 +3,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -45,124 +46,54 @@ static inline void OOP_fatal(const char* fmt, ...) {
 #define OOP_FATAL(fmt, ...) \
     OOP_fatal("%s:%d: " fmt, __FILE__, __LINE__, ##__VA_ARGS__)
 
+// ================= INTERFACE IDS =================
+// An interface gets a numeric id at run time. The first unit that uses an
+// interface (via IMPLEMENT / METHOD / GET_VTABLE) asks the one-per-program
+// name registry (oop_iface_register) for its id and caches it in a per-TU
+// static. Ids are dense (0, 1, 2, ...) in registration order, so an id never
+// needs a probe or a collision check: the vtable is a plain dynamic array
+// indexed by id.
+//
+// The registry lives in the single translation unit compiled with
+// OOP_IMPLEMENTATION. A natural layout is to build that unit as its own
+// shared library (liboop.so, the "usual dll" pattern) and link every class
+// library against it. Every unit asks the same registry, so the same
+// interface name yields the same id across translation units and across
+// executable / shared-object boundaries — no linker magic, no weak symbols,
+// no sections.
+//
+// NB: the registry and the per-TU caches are NOT synchronized. Register
+// interfaces / construct objects before sharing them between threads.
+
+// Runtime registry lookup/registration. Definition lives in the single
+// OOP_IMPLEMENTATION unit (e.g. a stand-alone runtime .so built from oop.h).
+OOP_PUBDEF uintptr_t oop_iface_register(const char* name);
+
 // ================= VTABLE =================
 // A class vtable maps an interface id to the heap-allocated interface
-// implementation. Dispatch is one lookup + one indirect call
-// (~3.0-3.5 ns/call on gcc/clang -O2).
+// implementation. Ids are dense run-time values, so the vtable is a plain
+// dynamic array indexed by id: dispatch is one bounds check + one array load +
+// one indirect call — no hashing, no probing. Dispatch runs at ~2-3 ns/call on
+// gcc/clang -O2.
 //
-// The id of an interface is the FNV-1a 64 hash of its name, folded at compile
-// time (see below), so the same name yields the same id in every translation
-// unit and across executable / shared-object boundaries — a class can live in
-// a .so while the main program dispatches METHOD / GET_VTABLE through it.
-//
-// The vtable itself is an open-addressed hash table: the bucket is key & mask
-// and a dispatch probes one bucket plus one id verification. Cost does not
-// depend on the number of interfaces in the program — only on the interfaces
-// the CLASS implements (0-25% load, one probe).
+// The array is allocated lazily on the first IMPLEMENT and grows to the
+// highest id the class implements + 1; slots for interfaces the class does
+// not implement stay NULL ("holes").
 //
 // NB: lazy init is not synchronized; construct objects before sharing them
 // between threads.
 
-// Compile-time FNV-1a 64 over the interface name, unrolled 65 steps. Each
-// step expands the previous accumulator exactly once, so the whole chain is a
-// constant expression of LINEAR size that gcc/clang fold into an immediate at
-// the call site: dispatch does no hashing at all, and the id is identical in
-// every TU and across .so/exe. Bytes past the NUL are zero and are folded in
-// (the string is hashed as if zero-padded to 65 bytes); names longer than 64
-// chars collide by prefix — keep interface names at most 64 chars.
-#define OOP_HASH_CHAR(s, i) ((size_t)(i) < sizeof(s) - 1 ? (uint64_t)(unsigned char)(s)[i] : 0)
-#define OOP_HASH_STEP(h, c) (((h) ^ (c)) * UINT64_C(1099511628211))
-#define OOP_HASH_0(s) OOP_HASH_STEP(UINT64_C(14695981039346656037), OOP_HASH_CHAR(s, 0))
-#define OOP_HASH_1(s) OOP_HASH_STEP(OOP_HASH_0(s), OOP_HASH_CHAR(s, 1))
-#define OOP_HASH_2(s) OOP_HASH_STEP(OOP_HASH_1(s), OOP_HASH_CHAR(s, 2))
-#define OOP_HASH_3(s) OOP_HASH_STEP(OOP_HASH_2(s), OOP_HASH_CHAR(s, 3))
-#define OOP_HASH_4(s) OOP_HASH_STEP(OOP_HASH_3(s), OOP_HASH_CHAR(s, 4))
-#define OOP_HASH_5(s) OOP_HASH_STEP(OOP_HASH_4(s), OOP_HASH_CHAR(s, 5))
-#define OOP_HASH_6(s) OOP_HASH_STEP(OOP_HASH_5(s), OOP_HASH_CHAR(s, 6))
-#define OOP_HASH_7(s) OOP_HASH_STEP(OOP_HASH_6(s), OOP_HASH_CHAR(s, 7))
-#define OOP_HASH_8(s) OOP_HASH_STEP(OOP_HASH_7(s), OOP_HASH_CHAR(s, 8))
-#define OOP_HASH_9(s) OOP_HASH_STEP(OOP_HASH_8(s), OOP_HASH_CHAR(s, 9))
-#define OOP_HASH_10(s) OOP_HASH_STEP(OOP_HASH_9(s), OOP_HASH_CHAR(s, 10))
-#define OOP_HASH_11(s) OOP_HASH_STEP(OOP_HASH_10(s), OOP_HASH_CHAR(s, 11))
-#define OOP_HASH_12(s) OOP_HASH_STEP(OOP_HASH_11(s), OOP_HASH_CHAR(s, 12))
-#define OOP_HASH_13(s) OOP_HASH_STEP(OOP_HASH_12(s), OOP_HASH_CHAR(s, 13))
-#define OOP_HASH_14(s) OOP_HASH_STEP(OOP_HASH_13(s), OOP_HASH_CHAR(s, 14))
-#define OOP_HASH_15(s) OOP_HASH_STEP(OOP_HASH_14(s), OOP_HASH_CHAR(s, 15))
-#define OOP_HASH_16(s) OOP_HASH_STEP(OOP_HASH_15(s), OOP_HASH_CHAR(s, 16))
-#define OOP_HASH_17(s) OOP_HASH_STEP(OOP_HASH_16(s), OOP_HASH_CHAR(s, 17))
-#define OOP_HASH_18(s) OOP_HASH_STEP(OOP_HASH_17(s), OOP_HASH_CHAR(s, 18))
-#define OOP_HASH_19(s) OOP_HASH_STEP(OOP_HASH_18(s), OOP_HASH_CHAR(s, 19))
-#define OOP_HASH_20(s) OOP_HASH_STEP(OOP_HASH_19(s), OOP_HASH_CHAR(s, 20))
-#define OOP_HASH_21(s) OOP_HASH_STEP(OOP_HASH_20(s), OOP_HASH_CHAR(s, 21))
-#define OOP_HASH_22(s) OOP_HASH_STEP(OOP_HASH_21(s), OOP_HASH_CHAR(s, 22))
-#define OOP_HASH_23(s) OOP_HASH_STEP(OOP_HASH_22(s), OOP_HASH_CHAR(s, 23))
-#define OOP_HASH_24(s) OOP_HASH_STEP(OOP_HASH_23(s), OOP_HASH_CHAR(s, 24))
-#define OOP_HASH_25(s) OOP_HASH_STEP(OOP_HASH_24(s), OOP_HASH_CHAR(s, 25))
-#define OOP_HASH_26(s) OOP_HASH_STEP(OOP_HASH_25(s), OOP_HASH_CHAR(s, 26))
-#define OOP_HASH_27(s) OOP_HASH_STEP(OOP_HASH_26(s), OOP_HASH_CHAR(s, 27))
-#define OOP_HASH_28(s) OOP_HASH_STEP(OOP_HASH_27(s), OOP_HASH_CHAR(s, 28))
-#define OOP_HASH_29(s) OOP_HASH_STEP(OOP_HASH_28(s), OOP_HASH_CHAR(s, 29))
-#define OOP_HASH_30(s) OOP_HASH_STEP(OOP_HASH_29(s), OOP_HASH_CHAR(s, 30))
-#define OOP_HASH_31(s) OOP_HASH_STEP(OOP_HASH_30(s), OOP_HASH_CHAR(s, 31))
-#define OOP_HASH_32(s) OOP_HASH_STEP(OOP_HASH_31(s), OOP_HASH_CHAR(s, 32))
-#define OOP_HASH_33(s) OOP_HASH_STEP(OOP_HASH_32(s), OOP_HASH_CHAR(s, 33))
-#define OOP_HASH_34(s) OOP_HASH_STEP(OOP_HASH_33(s), OOP_HASH_CHAR(s, 34))
-#define OOP_HASH_35(s) OOP_HASH_STEP(OOP_HASH_34(s), OOP_HASH_CHAR(s, 35))
-#define OOP_HASH_36(s) OOP_HASH_STEP(OOP_HASH_35(s), OOP_HASH_CHAR(s, 36))
-#define OOP_HASH_37(s) OOP_HASH_STEP(OOP_HASH_36(s), OOP_HASH_CHAR(s, 37))
-#define OOP_HASH_38(s) OOP_HASH_STEP(OOP_HASH_37(s), OOP_HASH_CHAR(s, 38))
-#define OOP_HASH_39(s) OOP_HASH_STEP(OOP_HASH_38(s), OOP_HASH_CHAR(s, 39))
-#define OOP_HASH_40(s) OOP_HASH_STEP(OOP_HASH_39(s), OOP_HASH_CHAR(s, 40))
-#define OOP_HASH_41(s) OOP_HASH_STEP(OOP_HASH_40(s), OOP_HASH_CHAR(s, 41))
-#define OOP_HASH_42(s) OOP_HASH_STEP(OOP_HASH_41(s), OOP_HASH_CHAR(s, 42))
-#define OOP_HASH_43(s) OOP_HASH_STEP(OOP_HASH_42(s), OOP_HASH_CHAR(s, 43))
-#define OOP_HASH_44(s) OOP_HASH_STEP(OOP_HASH_43(s), OOP_HASH_CHAR(s, 44))
-#define OOP_HASH_45(s) OOP_HASH_STEP(OOP_HASH_44(s), OOP_HASH_CHAR(s, 45))
-#define OOP_HASH_46(s) OOP_HASH_STEP(OOP_HASH_45(s), OOP_HASH_CHAR(s, 46))
-#define OOP_HASH_47(s) OOP_HASH_STEP(OOP_HASH_46(s), OOP_HASH_CHAR(s, 47))
-#define OOP_HASH_48(s) OOP_HASH_STEP(OOP_HASH_47(s), OOP_HASH_CHAR(s, 48))
-#define OOP_HASH_49(s) OOP_HASH_STEP(OOP_HASH_48(s), OOP_HASH_CHAR(s, 49))
-#define OOP_HASH_50(s) OOP_HASH_STEP(OOP_HASH_49(s), OOP_HASH_CHAR(s, 50))
-#define OOP_HASH_51(s) OOP_HASH_STEP(OOP_HASH_50(s), OOP_HASH_CHAR(s, 51))
-#define OOP_HASH_52(s) OOP_HASH_STEP(OOP_HASH_51(s), OOP_HASH_CHAR(s, 52))
-#define OOP_HASH_53(s) OOP_HASH_STEP(OOP_HASH_52(s), OOP_HASH_CHAR(s, 53))
-#define OOP_HASH_54(s) OOP_HASH_STEP(OOP_HASH_53(s), OOP_HASH_CHAR(s, 54))
-#define OOP_HASH_55(s) OOP_HASH_STEP(OOP_HASH_54(s), OOP_HASH_CHAR(s, 55))
-#define OOP_HASH_56(s) OOP_HASH_STEP(OOP_HASH_55(s), OOP_HASH_CHAR(s, 56))
-#define OOP_HASH_57(s) OOP_HASH_STEP(OOP_HASH_56(s), OOP_HASH_CHAR(s, 57))
-#define OOP_HASH_58(s) OOP_HASH_STEP(OOP_HASH_57(s), OOP_HASH_CHAR(s, 58))
-#define OOP_HASH_59(s) OOP_HASH_STEP(OOP_HASH_58(s), OOP_HASH_CHAR(s, 59))
-#define OOP_HASH_60(s) OOP_HASH_STEP(OOP_HASH_59(s), OOP_HASH_CHAR(s, 60))
-#define OOP_HASH_61(s) OOP_HASH_STEP(OOP_HASH_60(s), OOP_HASH_CHAR(s, 61))
-#define OOP_HASH_62(s) OOP_HASH_STEP(OOP_HASH_61(s), OOP_HASH_CHAR(s, 62))
-#define OOP_HASH_63(s) OOP_HASH_STEP(OOP_HASH_62(s), OOP_HASH_CHAR(s, 63))
-#define OOP_HASH_64(s) OOP_HASH_STEP(OOP_HASH_63(s), OOP_HASH_CHAR(s, 64))
-
-#define OOP_IFACE_ID(InterfaceName) ((uintptr_t)OOP_HASH_64(#InterfaceName))
-
-typedef struct OOP_IFaceSlot {
-    uintptr_t id;    // hash of the interface name
-    void*     impl;  // heap-allocated interface struct (NULL = empty bucket)
-} OOP_IFaceSlot;
-
 typedef struct OOP_VTable {
-    OOP_IFaceSlot* slots;  // open-addressed, cap = mask + 1 (power of two)
-    size_t mask;           // cap - 1, for indexing
-    size_t nslots;         // number of registered interfaces
-    bool   isInit;         // has OOP_VTableInitializer_##ClassName() been called?
+    void** slots;    // interface-id -> interface-impl (dynamic array)
+    size_t nslots;   // capacity; grows to the highest implemented id + 1
+    bool   isInit;   // has OOP_VTableInitializer_##ClassName() been called?
 } OOP_VTable;
 
 // Non-fatal lookup: returns a pointer to the vtable slot, or NULL when the
-// interface id is absent. One bucket probe for the common case.
+// interface id is out of range or the slot is empty (a hole).
 static inline void** OOP_vtable_find(OOP_VTable* vt, uintptr_t key) {
-    OOP_IFaceSlot* s = vt->slots;
-    if (s == NULL) return NULL;
-    size_t idx = (size_t)key & vt->mask;
-    for (;;) {
-        if (s[idx].id == key) return &s[idx].impl;   // hit
-        if (s[idx].impl == NULL) return NULL;        // empty bucket -> absent
-        idx = (idx + 1) & vt->mask;                  // probe next
-    }
+    if (vt->slots == NULL || key >= vt->nslots) return NULL;
+    return vt->slots[key] ? &vt->slots[key] : NULL;
 }
 
 // Non-fatal lookup of the implementation itself (void*), or NULL.
@@ -183,7 +114,22 @@ typedef struct Object Object;
     extern void OOP_VTableInitializer_##ClassName(OOP_VTable* oop_vt); \
     typedef struct ClassName
 
-#define INTERFACE(InterfaceName) typedef struct InterfaceName
+// INTERFACE declares the interface struct AND this unit's id cache for it.
+// The id is registered lazily on first use (IMPLEMENT / METHOD/GET_VTABLE).
+
+#if defined(__GNUC__) || defined(__clang__)
+    #define INTERFACE(InterfaceName)                                          \
+        static uintptr_t oop_iface_id_##InterfaceName                          \
+            __attribute__((unused)) = (uintptr_t)-1;                           \
+        typedef struct InterfaceName
+#else
+    #error "oop.h: INTERFACE requires GCC or Clang"
+#endif
+
+#define OOP_IFACE_ID(InterfaceName) \
+    (oop_iface_id_##InterfaceName != (uintptr_t)-1 \
+        ? oop_iface_id_##InterfaceName \
+        : (oop_iface_id_##InterfaceName = oop_iface_register(#InterfaceName)))
 
 #define CONSTRUCTOR(ClassName) void OOP_Constructor_##ClassName
 
@@ -277,40 +223,60 @@ CONSTRUCTOR(Object)(Object *obj);
 
 #ifdef OOP_IMPLEMENTATION
 
-OOP_PUBDEF void** OOP_vtable_put(OOP_VTable* vt, uintptr_t key) {
-    if (vt->slots == NULL) { // first registration: cap 8, load <= 25%
-        vt->mask = 7;
-        vt->nslots = 0;
-        vt->slots = OOP_CALLOC(vt->mask + 1, sizeof(OOP_IFaceSlot));
-        if (vt->slots == NULL)
-            OOP_FATAL("OOP_vtable_put: out of memory (%zu slots)", vt->mask + 1);
+// ---- interface registry: one per program ----
+// Lives in this single OOP_IMPLEMENTATION unit. If it is built as its own
+// shared library (the "usual dll" pattern), every class library and every
+// executable in the program links against it and shares this registry.
+// Names are string literals (#InterfaceName), never freed.
+
+typedef struct OOP_IFaceReg {
+    const char* name;  // string literal, static storage, never freed
+    uintptr_t   id;
+} OOP_IFaceReg;
+
+static OOP_IFaceReg* oop_iface_reg;
+static size_t oop_iface_reg_n;
+static size_t oop_iface_reg_cap;
+
+OOP_PUBDEF uintptr_t oop_iface_register(const char* name) {
+    for (size_t i = 0; i < oop_iface_reg_n; i++)
+        if (strcmp(oop_iface_reg[i].name, name) == 0)
+            return oop_iface_reg[i].id;
+    if (oop_iface_reg_n == oop_iface_reg_cap) {
+        oop_iface_reg_cap = oop_iface_reg_cap ? oop_iface_reg_cap * 2 : 16;
+        OOP_IFaceReg* nr = OOP_REALLOC(oop_iface_reg,
+                                       oop_iface_reg_cap * sizeof(OOP_IFaceReg));
+        if (nr == NULL)
+            OOP_FATAL("oop_iface_register: out of memory (%zu entries)",
+                      oop_iface_reg_cap);
+        oop_iface_reg = nr;
     }
-    if (vt->nslots * 4 >= vt->mask + 1) { // grow + full rehash (init-time only)
-        OOP_IFaceSlot* os = vt->slots;
-        size_t ncap = (vt->mask + 1) * 2;
-        OOP_IFaceSlot* ns = OOP_CALLOC(ncap, sizeof(OOP_IFaceSlot));
+    OOP_IFaceReg* e = &oop_iface_reg[oop_iface_reg_n];
+    e->name = name;
+    e->id   = oop_iface_reg_n;
+    return oop_iface_reg_n++;
+}
+
+// Vtable array path for IMPLEMENT: lazy alloc + grow to key + 1. Fail-fast on
+// allocation failure.
+OOP_PUBDEF void** OOP_vtable_put(OOP_VTable* vt, uintptr_t key) {
+    if (vt->slots == NULL) { // first registration: small initial capacity
+        vt->slots = OOP_CALLOC(8, sizeof(void*));
+        if (vt->slots == NULL)
+            OOP_FATAL("OOP_vtable_put: out of memory (%zu slots)", (size_t)8);
+        vt->nslots = 8;
+    }
+    if (key >= vt->nslots) { // grow: make room up to key + 1
+        size_t ncap = vt->nslots * 2;
+        if (ncap <= key + 1) ncap = key + 1;
+        void** ns = OOP_REALLOC(vt->slots, ncap * sizeof(void*));
         if (ns == NULL)
             OOP_FATAL("OOP_vtable_put: out of memory (%zu slots)", ncap);
-        size_t nmask = ncap - 1;
-        for (size_t i = 0; i < vt->mask + 1; i++) {
-            if (os[i].impl == NULL) continue;
-            OOP_IFaceSlot* bucket = ns + ((size_t)os[i].id & nmask);
-            while (bucket->impl != NULL) bucket = ns + ((bucket - ns + 1) & nmask);
-            *bucket = os[i];
-        }
-        OOP_FREE(os);
+        memset(ns + vt->nslots, 0, (ncap - vt->nslots) * sizeof(void*));
         vt->slots = ns;
-        vt->mask = nmask;
+        vt->nslots = ncap;
     }
-    // find the bucket: existing key or first empty slot
-    OOP_IFaceSlot* bucket = vt->slots + ((size_t)key & vt->mask);
-    while (bucket->impl != NULL && bucket->id != key)
-        bucket = vt->slots + ((size_t)(bucket - vt->slots + 1) & vt->mask);
-    if (bucket->impl == NULL) { // new entry
-        bucket->id = key;
-        vt->nslots++;
-    }
-    return &bucket->impl;
+    return &vt->slots[key];
 }
 
 // Default equality is identity: two distinct instances are not equal.

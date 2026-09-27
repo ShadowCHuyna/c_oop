@@ -82,22 +82,35 @@ iface_scale:
 	@mkdir -p $(BUILD_DIR)/iface_scale
 	bash $(TESTS_DIR)/iface_scale/run.sh $(BUILD_DIR)/iface_scale $(INC_DIR) $(CC)
 
-# Cross-boundary class library: classes/constructors/vtables are compiled
-# into libshape.so, the executable links against it and dispatches METHOD /
-# GET_VTABLE across the .so/exe boundary. Interface ids are compile-time
-# name hashes (stable across link units), so dispatch works across the
-# boundary by construction.
+# Cross-boundary class library, "usual dll" pattern:
+#   liboop.so   — the runtime: the single OOP_IMPLEMENTATION unit (interface
+#                 registry + base Object). Any class library links against it.
+#   libshape.so — classes/constructors/vtables, NO OOP_IMPLEMENTATION.
+#   main        — executable, dispatches METHOD / GET_VTABLE across the
+#                 .so/exe boundary. Interface ids come from the shared
+#                 registry, so all sides agree by construction.
 shared_lib:
 	@mkdir -p $(BUILD_DIR)/shared_lib
-	$(CC) $(CFLAGS) -fPIC -shared \
+	$(CC) $(CFLAGS) -fPIC -c \
+		$(TESTS_DIR)/shared_lib/runtime.c \
+		-o $(BUILD_DIR)/shared_lib/runtime.o
+	$(CC) -shared \
+		$(BUILD_DIR)/shared_lib/runtime.o \
+		-o $(BUILD_DIR)/shared_lib/liboop.so
+	$(CC) $(CFLAGS) -fPIC -c \
 		$(TESTS_DIR)/shared_lib/shape.c \
+		-o $(BUILD_DIR)/shared_lib/shape.o
+	$(CC) -shared \
+		$(BUILD_DIR)/shared_lib/shape.o \
+		-L$(BUILD_DIR)/shared_lib -loop \
+		-Wl,-rpath,'$$ORIGIN' \
 		-o $(BUILD_DIR)/shared_lib/libshape.so
 	$(CC) $(CFLAGS) \
 		$(TESTS_DIR)/shared_lib/main.c \
-		-L$(BUILD_DIR)/shared_lib -lshape \
+		-L$(BUILD_DIR)/shared_lib -lshape -loop \
 		-Wl,-rpath,'$$ORIGIN' \
 		-o $(BUILD_DIR)/shared_lib/main
-	@echo "--- shared library test (classes in libshape.so, dispatch from exe) ---"
+	@echo "--- shared library test (runtime + classes in .so, dispatch from exe) ---"
 	./$(BUILD_DIR)/shared_lib/main
 
 clean:

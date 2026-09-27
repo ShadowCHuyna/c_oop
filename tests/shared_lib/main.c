@@ -1,12 +1,14 @@
 /* Shared-library client test: classes, constructors and vtables live in
- * libshape.so (tests/shared_lib/shape.c). Этот исполняемый файл НЕ содержит
- * OOP_IMPLEMENTATION — он линкуется с .so и диспетчеризует METHOD /
- * GET_VTABLE ЧЕРЕЗ границу .so/exe.
+ * libshape.so (tests/shared_lib/shape.c), the runtime — interface registry
+ * and base Object — in liboop.so (tests/shared_lib/runtime.c). Этот
+ * исполняемый файл НЕ содержит OOP_IMPLEMENTATION — он линкуется с обеими
+ * библиотеками и диспетчеризует METHOD / GET_VTABLE ЧЕРЕЗ границу .so/exe.
  *
- * Это работает потому, что id интерфейсов — FNV-1a 64 хеши имён, вычисляемые
- * на этапе компиляции: одно и то же имя даёт один и тот же id в любой
- * единице трансляции и в обоих звеньях линковки (.so и exe). Линкер в
- * диспетчеризации не участвует.
+ * Это работает потому, что id интерфейсов раздаёт единый на всю программу
+ * реестр имён (oop_iface_register, живёт в liboop.so): какой бы TU ни
+ * обратился к интерфейсу первым — он получает тот же id, что и все
+ * остальные, поэтому диспетчеризация из exe и регистрация в .so всегда
+ * согласованы. Никаких хешей имён, слабых символов и секций линкера.
  */
 #include <stdio.h>
 #include "shape.h"

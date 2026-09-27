@@ -1,11 +1,12 @@
 /* libshape.so: классы Shape/Rect/Circle, конструкторы и vtable живут здесь.
  *
- * Этот файл содержит OOP_IMPLEMENTATION — единственное место, где
- * реализованы OOP_vtable_put и базовые конструкторы/интерфейсы библиотеки.
- * Все экспортируемые символы (OOP_VTable_Rect, OOP_Constructor_Rect и т.д.)
- * имеют default visibility, поэтому exe-клиент связывается с ними напрямую.
+ * Реализация (реестр интерфейсов, базовый Object) — в liboop.so
+ * (tests/shared_lib/runtime.c), этой библиотеке она не нужна: shape.o
+ * линкуется с -loop и использует OOP_vtable_put, OOP_Constructor_Object и
+ * реестр как обычный внешний код. Все экспортируемые символы
+ * (OOP_VTable_Rect, OOP_Constructor_Rect и т.д.) имеют default visibility,
+ * поэтому exe-клиент связывается с ними напрямую.
  */
-#define OOP_IMPLEMENTATION
 #include "oop.h"
 #include "shape.h"
 

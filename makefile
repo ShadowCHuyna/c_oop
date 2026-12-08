@@ -14,7 +14,7 @@ EXAMPLE_BIN_DIR := $(BIN_DIR)/examples
 CFLAGS := \
 	-Wall \
 	-Wextra \
-	-std=c11 \
+	-std=c23 \
 	-O2 \
 	-g \
 	-I$(INC_DIR)

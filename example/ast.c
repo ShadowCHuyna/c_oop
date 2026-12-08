@@ -38,19 +38,20 @@ static int LiteralToString(Object* self, char* buf, size_t len) {
 
 // Переопределение IObject::Equals: value-семантика — два литерала равны, если
 // равны их значения (по умолчанию Equals = идентичность адресов).
-static int LiteralEquals(Object* self, Object* other) {
-    if (self->vTable != other->vTable) return -1; // разные классы
+static bool LiteralEquals(Object* self, Object* other) {
+    if (self->cls != other->cls) return false; // разные классы
     double a = ((LiteralNode*)self)->value;
     double b = ((LiteralNode*)other)->value;
-    return a == b ? 0 : -1;
+    return a == b;
 }
 
 CONSTRUCTOR(LiteralNode)(LiteralNode* self, double v) {
-    SUPER(LiteralNode, Object, self);
+    SUPER(Object, self);
     self->value = v;
 }
 
 VTABLE(LiteralNode) {
+    PARENT(Object);
     *IMPLEMENT(IAst) = (IAst){ .Eval = LiteralEval, .Print = LiteralPrint };
     IMPLEMENT(IObject)->ToString = LiteralToString;
     IMPLEMENT(IObject)->Equals   = LiteralEquals;
@@ -87,7 +88,7 @@ static void BinaryPrint(Object* self) {
 }
 
 CONSTRUCTOR(BinaryNode)(BinaryNode* self, char op, Object* left, Object* right) {
-    SUPER(BinaryNode, Object, self);
+    SUPER(Object, self);
     self->op = op;
     self->left = left;
     self->right = right;
@@ -104,6 +105,7 @@ static void BinaryDestructor(Object* self) {
 }
 
 VTABLE(BinaryNode) {
+    PARENT(Object);
     *IMPLEMENT(IAst) = (IAst){ .Eval = BinaryEval, .Print = BinaryPrint };
     IMPLEMENT(IObject)->Destructor = BinaryDestructor;
 }
@@ -138,10 +140,10 @@ int main(void) {
     LiteralNode dup;
     CONSTRUCT(LiteralNode, &dup, 2.0);
     printf("Lit(2)==Lit(2): %s\n",
-           METHOD(&t2, IObject)->Equals((Object*)&t2, (Object*)&dup) == 0 ? "equal" : "NOT equal");
+           METHOD(&t2, IObject)->Equals((Object*)&t2, (Object*)&dup) ? "equal" : "NOT equal");
     // ... против идентичности по умолчанию у BinaryNode
     printf("Bin==Bin (def): %s\n",
-           METHOD(&mul, IObject)->Equals((Object*)&mul, (Object*)&whole) == 0 ? "equal" : "NOT equal");
+           METHOD(&mul, IObject)->Equals((Object*)&mul, (Object*)&whole) ? "equal" : "NOT equal");
 
     // Рекурсивный Destructor: покажет цепочку разрушения поддерева
     METHOD(&whole, IObject)->Destructor((Object*)&whole);

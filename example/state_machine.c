@@ -34,9 +34,10 @@ static const char* IdleUpdate(Object* self) {
 }
 static void IdleExit(Object* self) { (void)self; }
 
-CONSTRUCTOR(IdleState)(IdleState* self) { SUPER(IdleState, Object, self); }
+CONSTRUCTOR(IdleState)(IdleState* self) { SUPER(Object, self); }
 
 VTABLE(IdleState) {
+    PARENT(Object);
     *IMPLEMENT(IState) = (IState){ .Enter = IdleEnter, .Update = IdleUpdate, .Exit = IdleExit };
 }
 
@@ -70,12 +71,13 @@ static int PlayingToString(Object* self, char* buf, size_t len) {
 }
 
 CONSTRUCTOR(PlayingState)(PlayingState* self) {
-    SUPER(PlayingState, Object, self);
+    SUPER(Object, self);
     self->ticks = 0;
     self->score = 0;
 }
 
 VTABLE(PlayingState) {
+    PARENT(Object);
     *IMPLEMENT(IState) = (IState){ .Enter = PlayingEnter, .Update = PlayingUpdate, .Exit = PlayingExit };
     IMPLEMENT(IObject)->ToString = PlayingToString;
 }
@@ -91,9 +93,10 @@ static const char* PausedUpdate(Object* self) {
 }
 static void PausedExit(Object* self) { (void)self; }
 
-CONSTRUCTOR(PausedState)(PausedState* self) { SUPER(PausedState, Object, self); }
+CONSTRUCTOR(PausedState)(PausedState* self) { SUPER(Object, self); }
 
 VTABLE(PausedState) {
+    PARENT(Object);
     *IMPLEMENT(IState) = (IState){ .Enter = PausedEnter, .Update = PausedUpdate, .Exit = PausedExit };
 }
 
@@ -104,9 +107,10 @@ static void GameOverEnter(Object* self) { (void)self; puts("> state: GameOver");
 static const char* GameOverUpdate(Object* self) { (void)self; return NULL; }   // стоп
 static void GameOverExit(Object* self) { (void)self; }
 
-CONSTRUCTOR(GameOverState)(GameOverState* self) { SUPER(GameOverState, Object, self); }
+CONSTRUCTOR(GameOverState)(GameOverState* self) { SUPER(Object, self); }
 
 VTABLE(GameOverState) {
+    PARENT(Object);
     *IMPLEMENT(IState) = (IState){ .Enter = GameOverEnter, .Update = GameOverUpdate, .Exit = GameOverExit };
 }
 
@@ -152,14 +156,15 @@ static void sm_run(StateMachine* m) {
 }
 
 CONSTRUCTOR(StateMachine)(StateMachine* self) {
-    SUPER(StateMachine, Object, self);
+    SUPER(Object, self);
     self->n = 0;
     self->current = NULL;
     self->curName = NULL;
 }
 
 VTABLE(StateMachine) {
-    (void)oop_vt;   // машина — обычный класс без интерфейсов
+    PARENT(Object);
+    (void)oop_cls;   // машина — обычный класс без интерфейсов
 }
 
 int main(void) {

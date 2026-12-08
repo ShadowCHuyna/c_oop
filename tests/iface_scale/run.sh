@@ -20,7 +20,7 @@ mkdir -p "$BUILD"
 for K in ${K_LIST:-1 10 100 1000}; do
     bash "$SCRIPT_DIR/gen.sh" "$K" >"$BUILD/scale_$K.c"
     echo "compiling K=$K ($CC)"
-    "$CC" -Wall -Wextra -std=c11 -O2 -I"$INC" "$BUILD/scale_$K.c" -o "$BUILD/scale_$K"
+    "$CC" -Wall -Wextra -std=c23 -O2 -I"$INC" "$BUILD/scale_$K.c" -o "$BUILD/scale_$K"
     for rep in 1 2 3; do
         echo "---- $CC  K=$K  rep $rep ----"
         "$BUILD/scale_$K"

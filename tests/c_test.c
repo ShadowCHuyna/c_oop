@@ -15,11 +15,12 @@ INTERFACE(ITest) {
 static int TestRun(TestClass* self) { return self->x; }
 
 CONSTRUCTOR(TestClass)(TestClass* self, int x) {
-    SUPER(TestClass, Object, self);
+    SUPER(Object, self);
     self->x = x;
 }
 
 VTABLE(TestClass) {
+    PARENT(Object);
     *IMPLEMENT(ITest) = (ITest){ .Run = TestRun };
 }
 

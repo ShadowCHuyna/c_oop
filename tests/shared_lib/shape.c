@@ -10,6 +10,7 @@
 #include "oop.h"
 #include "shape.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 
 /* ================= Shape (base) ================= */
@@ -20,10 +21,11 @@ static double Shape_Area(Object* self) {
 }
 
 CONSTRUCTOR(Shape)(Shape* self) {
-    SUPER(Shape, Object, self);
+    SUPER(Object, self);
 }
 
 VTABLE(Shape) {
+    PARENT(Object);
     *IMPLEMENT(IShape) = (IShape){ .Area = Shape_Area };
 }
 
@@ -40,12 +42,13 @@ static int Rect_ToString(Object* self, char* buf, size_t len) {
 }
 
 CONSTRUCTOR(Rect)(Rect* self, double w, double h) {
-    SUPER(Rect, Shape, self);
+    SUPER(Shape, self);
     self->w = w;
     self->h = h;
 }
 
 VTABLE(Rect) {
+    PARENT(Shape);
     *IMPLEMENT(IShape) = (IShape){ .Area = Rect_Area }; // override
     IMPLEMENT(IObject)->ToString = Rect_ToString;        // override
 }
@@ -58,26 +61,25 @@ static double Circle_Area(Object* self) {
 }
 
 CONSTRUCTOR(Circle)(Circle* self, double r) {
-    SUPER(Circle, Shape, self);
+    SUPER(Shape, self);
     self->r = r;
 }
 
 VTABLE(Circle) {
+    PARENT(Shape);
     *IMPLEMENT(IShape) = (IShape){ .Area = Circle_Area }; // override
 }
 
 /* ================= opaque C API ================= */
 
 void* shape_new_rect(double w, double h) {
-    Rect* r = (Rect*)OOP_MALLOC(sizeof(Rect));
-    if (r == NULL) return NULL;
+    Rect* r = (Rect*)oop_alloc(sizeof(Rect));
     CONSTRUCT(Rect, r, w, h);
     return r;
 }
 
 void* shape_new_circle(double r) {
-    Circle* c = (Circle*)OOP_MALLOC(sizeof(Circle));
-    if (c == NULL) return NULL;
+    Circle* c = (Circle*)oop_alloc(sizeof(Circle));
     CONSTRUCT(Circle, c, r);
     return c;
 }
@@ -87,5 +89,5 @@ double shape_area(void* shape) {
 }
 
 void shape_free(void* shape) {
-    free(shape);
+    oop_free(shape);
 }

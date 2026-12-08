@@ -19,12 +19,13 @@ static void PlayerDraw(Player* self) {
 }
 
 CONSTRUCTOR(Player)(Player* self, int x, int y) {
-    SUPER(Player, Object, self);
+    SUPER(Object, self);
     self->x = x;
     self->y = y;
 }
 
 VTABLE(Player) {
+    PARENT(Object);
     *IMPLEMENT(IMovable)   = (IMovable){ .Move = (void (*)(Object*, int, int))PlayerMove };
     *IMPLEMENT(IDrawable)  = (IDrawable){ .Draw = (void (*)(Object*))PlayerDraw };
 }

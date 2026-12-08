@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 # Генератор однофайловой программы-бенчмарка с K интерфейсами (I0..I{K-1}).
 #
-# Класс AllIfaces реализует ВСЕ K интерфейсов (плотный vtable),
-# класс OneIface — только последний (sparse/дырявый vtable, но тот же размер).
+# Класс AllIfaces реализует ВСЕ K интерфейсов,
+# класс OneIface — только последний (юридически «дырявый» vtable).
 #
 # Программа замеряет три сценария диспетчеризации METHOD:
-#   all->mid  — доступ к интерфейсу с id = K/2 у плотного vtable;
+#   all->mid  — доступ к интерфейсу с id = K/2 у «плотного» vtable;
 #   all->last — доступ к интерфейсу с максимальным id = K-1;
-#   one->last — доступ к тому же интерфейсу у sparse vtable.
+#   one->last — доступ к тому же интерфейсу у «разреженного» vtable.
+#
+# Ожидаемое поведение:
+#   id интерфейсов раздаёт единый реестр (порядок регистрации), vtable класса —
+#   динамический массив по id — диспетчеризация не зависит от K: одна проверка
+#   диапазона + одно чтение массива. Число слотов nslots печатается для
+#   контроля (ёмкость растёт степенями двойки, отсюда 8/16/…/1024).
 #
 # Usage: gen.sh K
 set -euo pipefail
@@ -38,10 +44,11 @@ done
 printf 'static int OneFn%s(Object* self) { return ((OneIface*)self)->val + %s; }\n' "$LAST" "$((K + 7))"
 
 cat <<'HEAD'
-CONSTRUCTOR(AllIfaces)(AllIfaces* self, int v) { SUPER(AllIfaces, Object, self); self->val = v; }
-CONSTRUCTOR(OneIface)(OneIface* self, int v) { SUPER(OneIface, Object, self); self->val = v; }
+CONSTRUCTOR(AllIfaces)(AllIfaces* self, int v) { SUPER(Object, self); self->val = v; }
+CONSTRUCTOR(OneIface)(OneIface* self, int v) { SUPER(Object, self); self->val = v; }
 
 VTABLE(AllIfaces) {
+    PARENT(Object);
 HEAD
 for ((i = 0; i < K; i++)); do
     printf '    *IMPLEMENT(I%s) = (I%s){ .F%s = AllFn%s };\n' "$i" "$i" "$i" "$i"
@@ -50,6 +57,7 @@ cat <<'HEAD'
 }
 
 VTABLE(OneIface) {
+    PARENT(Object);
 HEAD
 printf '    *IMPLEMENT(I%s) = (I%s){ .F%s = OneFn%s };\n' "$LAST" "$LAST" "$LAST" "$LAST"
 cat <<'HEAD'
@@ -68,7 +76,7 @@ int main(void) {
     long long sum = 0;
     double ns;
 
-    printf("interfaces=%d vtable_slots=%zu (incl. IObject)\\n", $K, ((Object*)&a)->vTable->nslots);
+    printf("interfaces=%d vtable_slots=%zu (incl. IObject)\\n", $K, ((Object*)&a)->cls->nslots);
 
     printf("  all->mid   I$MID: ");
     clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &s);

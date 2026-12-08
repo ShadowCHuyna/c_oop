@@ -33,9 +33,10 @@ static void AudioOnEvent(Object* self, const char* event, int value) {
         printf("[audio] (silence on \"%s\")\n", event);
 }
 
-CONSTRUCTOR(AudioSystem)(AudioSystem* self) { SUPER(AudioSystem, Object, self); }
+CONSTRUCTOR(AudioSystem)(AudioSystem* self) { SUPER(Object, self); }
 
 VTABLE(AudioSystem) {
+    PARENT(Object);
     *IMPLEMENT(IObserver) = (IObserver){ .OnEvent = AudioOnEvent };
 }
 
@@ -59,11 +60,12 @@ static void AchOnEvent(Object* self, const char* event, int value) {
 }
 
 CONSTRUCTOR(Achievements)(Achievements* self) {
-    SUPER(Achievements, Object, self);
+    SUPER(Object, self);
     self->combo = 0;
 }
 
 VTABLE(Achievements) {
+    PARENT(Object);
     *IMPLEMENT(IObserver) = (IObserver){ .OnEvent = AchOnEvent };
 }
 
@@ -83,12 +85,13 @@ static void StatsOnEvent(Object* self, const char* event, int value) {
 }
 
 CONSTRUCTOR(GameStats)(GameStats* self) {
-    SUPER(GameStats, Object, self);
+    SUPER(Object, self);
     self->hits = 0;
     self->score = 0;
 }
 
 VTABLE(GameStats) {
+    PARENT(Object);
     *IMPLEMENT(IObserver) = (IObserver){ .OnEvent = StatsOnEvent };
 }
 
@@ -121,12 +124,13 @@ static void bus_emit(EventBus* b, const char* event, int value) {
 }
 
 CONSTRUCTOR(EventBus)(EventBus* self) {
-    SUPER(EventBus, Object, self);
+    SUPER(Object, self);
     self->n = 0;
 }
 
 VTABLE(EventBus) {
-    (void)oop_vt;   // без интерфейсов; подписчики рассылаются через IObserver
+    PARENT(Object);
+    (void)oop_cls;   // без интерфейсов; подписчики рассылаются через IObserver
 }
 
 int main(void) {

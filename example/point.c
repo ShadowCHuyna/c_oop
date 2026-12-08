@@ -25,13 +25,14 @@ void PointMove(Point* self, double dx, double dy) {
 
 CONSTRUCTOR(Point)(Point* self, double x, double y); // definition
 CONSTRUCTOR(Point)(Point* self, double x, double y) { // implimentation
-    SUPER(Point, Object, self);
+    SUPER(Object, self);
     self->x = x;
     self->y = y;
 }
 
 // VTABLE is function implement it once in a ".c" file
 VTABLE(Point) {
+    PARENT(Object);
     *IMPLEMENT(IMovable) = (IMovable){ .Move=(void (*)(Object*,double,double))PointMove };
 }
 

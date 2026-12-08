@@ -54,13 +54,14 @@ static int CreatureToString(Object* self, char* buf, size_t len) {
 }
 
 CONSTRUCTOR(Creature)(Creature* self, const char* name, double hp, double atk) {
-    SUPER(Creature, Object, self);
+    SUPER(Object, self);
     self->name = name;
     self->hp = hp;
     self->atk = atk;
 }
 
 VTABLE(Creature) {
+    PARENT(Object);
     *IMPLEMENT(ICombatant) = (ICombatant){
         .Attack  = CreatureAttack,
         .TakeHit = CreatureTakeHit,
@@ -88,11 +89,12 @@ static void PlayerTakeHit(Object* self, double dmg) {
 }
 
 CONSTRUCTOR(Player)(Player* self, const char* name, double hp, double atk, double armor) {
-    SUPER(Player, Creature, self, name, hp, atk);
+    SUPER(Creature, self, name, hp, atk);
     self->armor = armor;
 }
 
 VTABLE(Player) {
+    PARENT(Creature);
     *IMPLEMENT(ICombatant) = (ICombatant){
         .Attack  = PlayerAttack,
         .TakeHit = PlayerTakeHit,
@@ -113,11 +115,12 @@ static const char* GoblinLoot(Object* self) {
 }
 
 CONSTRUCTOR(Goblin)(Goblin* self, const char* name, double hp, double atk) {
-    SUPER(Goblin, Creature, self, name, hp, atk);
+    SUPER(Creature, self, name, hp, atk);
     self->teeth = 3;
 }
 
 VTABLE(Goblin) {
+    PARENT(Creature);
     // ICombatant здесь НЕ регистрируем: реализация приходит от Creature
     // (двухфазный SETUP_VTABLE копирует интерфейсы предка на vtable Goblin).
     *IMPLEMENT(ILootable) = (ILootable){ .Loot = GoblinLoot };
@@ -142,12 +145,13 @@ static void StatueTakeHit(Object* self, double dmg) {
 static bool StatueIsAlive(Object* self) { return ((Statue*)self)->hp > 0; }
 
 CONSTRUCTOR(Statue)(Statue* self, double hp, double atk) {
-    SUPER(Statue, Object, self);
+    SUPER(Object, self);
     self->hp = hp;
     self->atk = atk;
 }
 
 VTABLE(Statue) {
+    PARENT(Object);
     *IMPLEMENT(ICombatant) = (ICombatant){
         .Attack  = StatueAttack,
         .TakeHit = StatueTakeHit,

@@ -39,11 +39,12 @@ static void ConsoleDestructor(Object* self) {
 }
 
 CONSTRUCTOR(ConsoleWriter)(ConsoleWriter* self, const char* label) {
-    SUPER(ConsoleWriter, Object, self);
+    SUPER(Object, self);
     self->label = label;
 }
 
 VTABLE(ConsoleWriter) {
+    PARENT(Object);
     *IMPLEMENT(IWriter) = (IWriter){ .Write = ConsoleWrite };
     IMPLEMENT(IObject)->Destructor = ConsoleDestructor;
 }
@@ -67,11 +68,12 @@ static void FileDestructor(Object* self) {
 }
 
 CONSTRUCTOR(FileWriter)(FileWriter* self, const char* path) {
-    SUPER(FileWriter, Object, self);
+    SUPER(Object, self);
     self->f = fopen(path, "w");
 }
 
 VTABLE(FileWriter) {
+    PARENT(Object);
     *IMPLEMENT(IWriter) = (IWriter){ .Write = FileWrite };
     IMPLEMENT(IObject)->Destructor = FileDestructor;
 }
@@ -95,11 +97,12 @@ static void UpperWrite(Object* self, const char* line) {
 }
 
 CONSTRUCTOR(UpperWriter)(UpperWriter* self, Object* inner) {
-    SUPER(UpperWriter, Object, self);
+    SUPER(Object, self);
     self->inner = inner;
 }
 
 VTABLE(UpperWriter) {
+    PARENT(Object);
     *IMPLEMENT(IWriter) = (IWriter){ .Write = UpperWrite };
     // Destructor не переопределён: ресурсов у декоратора нет.
 }
@@ -119,12 +122,13 @@ static void PrefixWrite(Object* self, const char* line) {
 }
 
 CONSTRUCTOR(PrefixWriter)(PrefixWriter* self, const char* prefix, Object* inner) {
-    SUPER(PrefixWriter, Object, self);
+    SUPER(Object, self);
     self->prefix = prefix;
     self->inner = inner;
 }
 
 VTABLE(PrefixWriter) {
+    PARENT(Object);
     *IMPLEMENT(IWriter) = (IWriter){ .Write = PrefixWrite };
 }
 
@@ -150,12 +154,13 @@ static void LogMessage(Logger* l, LogLevel level, const char* fmt, ...) {
 }
 
 CONSTRUCTOR(Logger)(Logger* self, Object* writer) {
-    SUPER(Logger, Object, self);
+    SUPER(Object, self);
     self->writer = writer;
 }
 
 VTABLE(Logger) {
-    (void)oop_vt;   // интерфейсов нет — только обычные методы
+    PARENT(Object);
+    (void)oop_cls;   // интерфейсов нет — только обычные методы
 }
 
 int main(void) {

@@ -1,85 +1,81 @@
-CC := gcc
-CPP := g++
+include config.mk
 
-BUILD_DIR := build
-SRC_DIR := .
-INC_DIR := .
-EXAMPLE_DIR := example
-TESTS_DIR := tests
+EXAMPLE_NAMES := figure point ast rpg logger state_machine events
 
-OBJ_DIR := $(BUILD_DIR)/obj
-BIN_DIR := $(BUILD_DIR)/bin
-EXAMPLE_BIN_DIR := $(BIN_DIR)/examples
+.PHONY: all clean $(EXAMPLE_NAMES) \
+	multi_tu bench shared_lib iface_scale
 
-CFLAGS := \
-	-Wall \
-	-Wextra \
-	-std=c11 \
-	-O2 \
-	-g \
-	-I$(INC_DIR)
-
-CPPFLAGS := \
-	-Wall \
-	-Wextra \
-	-std=c++11 \
-	-O2 \
-	-g \
-	-I$(INC_DIR)
-
-.PHONY: all clean bench \
-	figure \
-	point \
-	multi_tu \
-	ast \
-	rpg \
-	logger \
-	state_machine \
-	events \
-	iface_scale
-
+.DEFAULT_GOAL := all
 all: figure
 
-figure:          EXAMPLE_SRC := figure.c
-point:           EXAMPLE_SRC := point.c
-ast:             EXAMPLE_SRC := ast.c
-rpg:             EXAMPLE_SRC := rpg.c
-logger:          EXAMPLE_SRC := logger.c
-state_machine:   EXAMPLE_SRC := state_machine.c
-events:          EXAMPLE_SRC := events.c
+# ============================== EXAMPLES ==============================
+# Every example is built from example/<name>.c and then run.
+$(EXAMPLE_NAMES): %: $(EXAMPLE_BIN_DIR)/%
+	@./$<
 
-figure point ast rpg logger state_machine events:
-	@mkdir -p $(dir $(EXAMPLE_BIN_DIR)/$(basename $(EXAMPLE_SRC)).out)
-	$(CC) \
-		$(EXAMPLE_DIR)/$(EXAMPLE_SRC) \
-		$(CFLAGS) \
-		-o $(EXAMPLE_BIN_DIR)/$(basename $(EXAMPLE_SRC)).out
-	./$(EXAMPLE_BIN_DIR)/$(basename $(EXAMPLE_SRC)).out
+$(EXAMPLE_BIN_DIR)/%: $(EXAMPLE_DIR)/%.c oop.h | $(EXAMPLE_BIN_DIR)
+	$(CC) $(CFLAGS) $< -o $@ $(LDFLAGS)
 
-multi_tu:
-	@mkdir -p $(BUILD_DIR)/multi_tu
-	$(CC) $(CFLAGS) \
-		$(TESTS_DIR)/multi_tu/player.c \
-		$(TESTS_DIR)/multi_tu/main.c \
-		-o $(BUILD_DIR)/multi_tu/multi_tu.out
-	./$(BUILD_DIR)/multi_tu/multi_tu.out
+$(EXAMPLE_BIN_DIR):
+	@mkdir -p $@
 
-bench:
-	@mkdir -p $(BUILD_DIR)/tests
-	$(CC) $(CFLAGS) $(TESTS_DIR)/c_test.c -o $(BUILD_DIR)/tests/c_test
-	$(CPP) $(CPPFLAGS) $(TESTS_DIR)/cpp_test.cpp -o $(BUILD_DIR)/tests/cpp_test
+# ============================== MULTI-TU ==============================
+MULTI_TU_SRC := $(wildcard $(TESTS_DIR)/multi_tu/*.c)
+MULTI_TU_HDR := $(wildcard $(TESTS_DIR)/multi_tu/*.h)
+
+multi_tu: $(TEST_BIN_DIR)/multi_tu
+	@./$<
+
+$(TEST_BIN_DIR)/multi_tu: $(MULTI_TU_SRC) $(MULTI_TU_HDR) oop.h | $(TEST_BIN_DIR)
+	$(CC) $(CFLAGS) $(MULTI_TU_SRC) -o $@ $(LDFLAGS)
+
+# ================================ BENCH ================================
+bench: $(TEST_BIN_DIR)/c_test $(TEST_BIN_DIR)/cpp_test
 	@echo "--- C (oop.h) ---"
-	@$(BUILD_DIR)/tests/c_test
+	@./$(TEST_BIN_DIR)/c_test
 	@echo "--- C++ (virtual) ---"
-	@$(BUILD_DIR)/tests/cpp_test
+	@./$(TEST_BIN_DIR)/cpp_test
 
-# How the number of interfaces affects dispatch speed:
-# generates programs with K interfaces (K=1,10,100,1000), measures METHOD
-# dispatch ns/call for each. Development iteration:
-#   K_LIST="1 100 2000" make iface_scale
+$(TEST_BIN_DIR)/c_test: $(TESTS_DIR)/c_test.c oop.h | $(TEST_BIN_DIR)
+	$(CC) $(CFLAGS) $< -o $@ $(LDFLAGS)
+
+$(TEST_BIN_DIR)/cpp_test: $(TESTS_DIR)/cpp_test.cpp | $(TEST_BIN_DIR)
+	$(CXX) $(CXXFLAGS) $< -o $@ $(LDFLAGS)
+
+$(TEST_BIN_DIR):
+	@mkdir -p $@
+
+# ============================ SHARED LIBRARY ============================
+shared_lib: $(SHARED_LIB_DIR)/main
+	@echo "--- shared library test (runtime + classes in .so, dispatch from exe) ---"
+	@./$<
+
+$(SHARED_LIB_DIR)/runtime.o: $(TESTS_DIR)/shared_lib/runtime.c oop.h | $(SHARED_LIB_DIR)
+	$(CC) $(CFLAGS) -fPIC -c $< -o $@
+
+$(SHARED_LIB_DIR)/liboop.so: $(SHARED_LIB_DIR)/runtime.o
+	$(CC) -shared $< -o $@ $(LDFLAGS)
+
+$(SHARED_LIB_DIR)/shape.o: $(TESTS_DIR)/shared_lib/shape.c \
+                           $(TESTS_DIR)/shared_lib/shape.h oop.h | $(SHARED_LIB_DIR)
+	$(CC) $(CFLAGS) -fPIC -c $< -o $@
+
+$(SHARED_LIB_DIR)/libshape.so: $(SHARED_LIB_DIR)/shape.o $(SHARED_LIB_DIR)/liboop.so
+	$(CC) -shared $< -L$(SHARED_LIB_DIR) -loop \
+		-Wl,-rpath,'$$ORIGIN' -o $@ $(LDFLAGS)
+
+$(SHARED_LIB_DIR)/main: $(TESTS_DIR)/shared_lib/main.c \
+                        $(SHARED_LIB_DIR)/libshape.so $(SHARED_LIB_DIR)/liboop.so
+	$(CC) $(CFLAGS) $< -L$(SHARED_LIB_DIR) -lshape -loop \
+		-Wl,-rpath,'$$ORIGIN' -o $@ $(LDFLAGS)
+
+$(SHARED_LIB_DIR):
+	@mkdir -p $@
+
+# ============================= IFACE SCALE =============================
 iface_scale:
-	@mkdir -p $(BUILD_DIR)/iface_scale
-	bash $(TESTS_DIR)/iface_scale/run.sh $(BUILD_DIR)/iface_scale $(INC_DIR) $(CC)
+	@mkdir -p $(IFACE_SCALE_DIR)
+	bash $(TESTS_DIR)/iface_scale/run.sh $(IFACE_SCALE_DIR) $(INC_DIR) $(CC)
 
 clean:
 	rm -rf $(BUILD_DIR)
